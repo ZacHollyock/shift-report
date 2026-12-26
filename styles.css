@@ -120,6 +120,10 @@ button.del:hover{color:var(--bad)}
 .crew-card button.add{margin-top:6px}
 .setup-hero h2{margin-bottom:8px}
 
+/* saved status in the bottom bar */
+.bar-left{display:flex;flex-direction:column;gap:2px}
+.bar-saved{font-size:12px;color:var(--muted)}
+
 /* export */
 .checks{display:grid;gap:6px;margin-bottom:6px}
 .checks div{display:flex;gap:8px;align-items:baseline;font-size:15px}
@@ -144,6 +148,6 @@ dialog::backdrop{background:rgba(16,20,24,.6)}
   .bar-stats span:nth-child(n+3){display:none}
   #btnSettings{padding:10px 12px}
 }
-@media(max-width:420px){.saved{display:none}}
+@media(max-width:600px){.saved{display:none}}
 @media print{.top,.bar,.hero-actions,button{display:none}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}

@@ -43,6 +43,13 @@ Real names live only in each site's own setup file, never in this repo. **Try th
 - **Copy summary:** a short text summary for a message or radio handover.
 - **Works offline:** on the hosted site it caches itself, so it opens with no signal and can be added to a tablet's home screen.
 
+## Not losing work
+
+- The report saves on the device as you type, and again the moment the tab closes, the app is switched away from or the phone locks. Reopening shows a welcome-back note with the report as it was left.
+- The site setup is kept on the device too, after the first upload.
+- Exporting mid-shift is a backup: every exported workbook carries a hidden copy of the form, so **Open a saved report** picks it up again on this device or any other.
+- Private or incognito windows, clearing the browser's data, or switching devices start fresh, because nothing is stored on a server. That's when the exported file or the setup file brings the work back.
+
 ## Privacy
 
 Everything stays in the browser (localStorage). Nothing is sent to a server. The file only leaves the device when the supervisor sends it.

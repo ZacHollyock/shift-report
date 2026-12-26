@@ -85,4 +85,19 @@ async function read(file) {
 }
 
 window.ShiftSetupIO = { save, read };
+
+/* reads a report workbook exported by this app back into the form */
+async function readReport(file) {
+  if (!window.ExcelJS) throw new Error('the Excel library is still loading');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const ws = wb.getWorksheet('_app');
+  if (!ws) throw new Error('it has no saved form inside');
+  let json = '';
+  ws.eachRow(row => { json += String(row.getCell(1).value ?? ''); });
+  const data = JSON.parse(json);
+  if (data.app !== 'shift-report' || !data.report) throw new Error('it was not made by this app');
+  return data;
+}
+window.ShiftReportIO = { read: readReport };
 }

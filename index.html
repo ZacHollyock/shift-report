@@ -46,15 +46,28 @@
     </div>
   </div>
 
+  <div class="banner resume" id="resumeBanner" hidden>
+    <div>
+      <b id="resumeTitle">Welcome back</b>
+      <p class="muted" id="resumeText"></p>
+    </div>
+    <div class="hero-actions">
+      <button type="button" class="primary" id="btnResume">Keep going</button>
+      <button type="button" class="ghost" id="btnFresh">Start a new report</button>
+    </div>
+  </div>
+
   <section class="hero">
     <div>
       <p class="lede">Fill this in before you knock off. It saves as you type, and the Export button turns it into an Excel workbook ready to send.</p>
       <div class="hero-actions">
         <button type="button" id="btnNext" class="primary">Start next shift</button>
         <button type="button" id="btnSample" class="ghost">Load sample shift</button>
+        <label class="btn ghost file-btn">Open a saved report<input type="file" id="reportUpload" accept=".xlsx"></label>
         <button type="button" id="btnClear" class="ghost danger">Clear report</button>
       </div>
-      <p class="tiny muted">Start next shift keeps the crew, equipment list and supervisor, and clears loads, delays and notes.</p>
+      <p class="tiny muted">Start next shift keeps the crew, equipment list and supervisor, and clears loads, delays and notes. Open a saved report loads an Excel file exported from this app, so you can carry on from another device.</p>
+      <p class="tiny muted" id="hereMsg" aria-live="polite"></p>
     </div>
     <div class="kpis" id="kpis" aria-live="polite"></div>
   </section>
@@ -114,6 +127,7 @@
       <button type="button" id="btnCopy" class="ghost">Copy summary</button>
     </div>
     <p id="exportMsg" class="muted" aria-live="polite"></p>
+    <p class="tiny muted">Exporting mid-shift is a good backup: the file opens again here with Open a saved report, on this device or any other.</p>
     <p class="tiny muted">The workbook has a tab for each section, plus two flat data tabs (Data_Production and Data_Equipment) set up as Excel tables, so Power BI can pick them up directly.</p>
   </section>
 
@@ -122,7 +136,7 @@
 
 <div class="bar" id="bar">
   <div class="wrap bar-row">
-    <div id="barStats" class="bar-stats"></div>
+    <div class="bar-left"><div id="barStats" class="bar-stats"></div><span id="barSaved" class="bar-saved"></span></div>
     <button type="button" class="primary" id="btnExport2">Export</button>
   </div>
 </div>

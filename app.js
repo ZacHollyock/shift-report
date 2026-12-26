@@ -308,11 +308,22 @@ function getList(name) {
 let saveTimer;
 function save() {
   report.updated = new Date().toISOString();
-  try { localStorage.setItem(KEY, JSON.stringify(report)); localStorage.setItem(SKEY, JSON.stringify(settings)); $('saved').textContent = 'Saved ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }); }
-  catch { $('saved').textContent = 'Not saved on this device'; }
+  clearTimeout(saveTimer);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(report)); localStorage.setItem(SKEY, JSON.stringify(settings));
+    const t = 'Saved on this device at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+    $('saved').textContent = t; $('barSaved').textContent = t;
+  } catch {
+    $('saved').textContent = $('barSaved').textContent = 'Not saving on this device. Export to keep a copy.';
+  }
   window.claude?.hot?.snapshot?.(() => ({ report, settings }));
 }
 const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); };
+// save straight away when the tab closes, the app is switched away from or the phone locks
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
+// ask the browser not to clear this site's saved data when space runs low
+try { navigator.storage?.persist?.().catch(() => {}); } catch {}
 
 document.addEventListener('input', e => {
   const p = e.target.dataset?.p; if (!p) return;
@@ -484,7 +495,39 @@ window.ShiftSample = () => {
 /* ---------- boot ---------- */
 const hot = window.claude?.hot;
 try { localStorage.removeItem('shiftReport.style'); } catch {}
-const boot = d => { if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); } renderAll(); if (report.updated) $('saved').textContent = 'Restored'; };
+const boot = d => {
+  if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); }
+  renderAll();
+  if (report.updated) {
+    const when = new Date(report.updated), dd = report.details;
+    const t = 'Saved on this device at ' + when.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+    $('saved').textContent = $('barSaved').textContent = t;
+    const has = report.production.length || report.safety.items.length || report.delays.length || report.handover.notes || report.personnel.length;
+    if (has) {
+      $('resumeTitle').textContent = `Welcome back${dd.supervisor ? ', ' + dd.supervisor.split(' ')[0] : ''}`;
+      $('resumeText').textContent = `Your ${dd.shift ? dd.shift.toLowerCase() + ' shift ' : ''}report${dd.date ? ' for ' + new Date(dd.date + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) : ''} is just as you left it, last saved ${when.toLocaleString('en-AU', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`;
+      $('resumeBanner').hidden = false;
+    }
+  }
+};
+$('btnResume').onclick = () => { $('resumeBanner').hidden = true; };
+$('btnFresh').onclick = () => { $('resumeBanner').hidden = true; $('btnNext').click(); };
+
+/* open a report exported from this app (the workbook carries its own copy of the form) */
+$('reportUpload').addEventListener('change', async e => {
+  const file = e.target.files?.[0]; e.target.value = '';
+  if (!file) return;
+  const msg = $('hereMsg');
+  try {
+    const saved = await window.ShiftReportIO.read(file);
+    if ((report.production.length || report.handover.notes) && !await ask('Replace the report on screen with the one in this file? Export the current one first if you need it.')) return;
+    report = Object.assign(blank(), saved.report);
+    if (saved.settings && !hasSetup()) settings = Object.assign(defaultSettings(), saved.settings);
+    $('resumeBanner').hidden = true;
+    renderAll(); save();
+    msg.textContent = `Opened the ${report.details.shift || ''} shift report for ${report.details.date || 'an undated shift'}. Carry on where it left off.`;
+  } catch (err) { msg.textContent = `That file couldn't be opened as a report (${err.message || err}). Only files exported from this app can be opened.`; }
+});
 hot?.ready ? hot.ready(boot) : boot();
 route();
 

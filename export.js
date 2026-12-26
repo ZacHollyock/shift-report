@@ -193,6 +193,11 @@ async function build() {
   // Summary first, then the report sections in reading order, data tabs last
   const order = ['Summary', 'Safety', 'Crew', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'Data_Production', 'Data_Equipment'];
   order.forEach((name, i) => { wb.getWorksheet(name).orderNo = i; });
+  // hidden copy of the form, so Open a saved report can carry on from this file
+  const wa = wb.addWorksheet('_app', { state: 'veryHidden' });
+  const json = JSON.stringify({ app: 'shift-report', v: 1, report: R, settings: ST });
+  for (let i = 0, r = 1; i < json.length; i += 30000, r++) wa.getCell(r, 1).value = json.slice(i, i + 30000);
+
   wb.worksheets.forEach(w => { w.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }; });
   wb.views = [{ activeTab: 0, firstSheet: 0 }];
   return wb;
