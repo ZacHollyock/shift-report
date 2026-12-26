@@ -495,6 +495,12 @@ window.ShiftSample = () => {
 /* ---------- boot ---------- */
 const hot = window.claude?.hot;
 try { localStorage.removeItem('shiftReport.style'); } catch {}
+// check this browser actually keeps what's saved (private windows and in-app browsers often don't)
+function storageWorks() {
+  try { localStorage.setItem('shiftReport.test', '1'); const ok = localStorage.getItem('shiftReport.test') === '1'; localStorage.removeItem('shiftReport.test'); return ok; } catch { return false; }
+}
+if (!storageWorks()) $('storageWarn').hidden = false;
+else navigator.storage?.estimate?.().then(e => { if (e && e.quota && e.quota < 120 * 1024 * 1024) $('storageWarn').hidden = false; }).catch(() => {});
 const boot = d => {
   if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); }
   renderAll();
