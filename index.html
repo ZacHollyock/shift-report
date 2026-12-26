@@ -11,14 +11,14 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Archivo:wght@400;500;600;700;800&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="top">
   <div class="wrap top-row">
     <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#101418"/><path d="M6 22h20l-4-8h-5l-2-4H9z" fill="#ffd84a"/><circle cx="11" cy="23.5" r="2.5" fill="#ffd84a"/><circle cx="21" cy="23.5" r="2.5" fill="#ffd84a"/></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" style="fill:var(--bar)"/><path d="M6 22h20l-4-8h-5l-2-4H9z" style="fill:var(--bar-hi)"/><circle cx="11" cy="23.5" r="2.5" style="fill:var(--bar-hi)"/><circle cx="21" cy="23.5" r="2.5" style="fill:var(--bar-hi)"/></svg>
       <div>
         <h1>Shift report</h1>
         <p id="headline" class="muted">New report</p>
@@ -35,6 +35,7 @@
 </header>
 
 <main class="wrap">
+  <div class="picker" id="picker" role="group" aria-label="Design style"></div>
   <section class="hero">
     <div>
       <p class="lede">Fill this in before you knock off. It saves as you type, and the Export button turns it into an Excel workbook ready to send.</p>

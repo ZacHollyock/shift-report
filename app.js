@@ -369,6 +369,25 @@ window.ShiftSample = () => {
   return r;
 };
 
+/* ---------- design style picker ---------- */
+const STYLES = [
+  ['hivis', 'Hi-vis', ['#ffffff', '#ffd84a', '#101418'], 'Clean white with safety yellow. Easy to read in daylight.'],
+  ['night', 'Night shift', ['#0b0e11', '#ff9f1c', '#161b21'], 'Dark with amber and bigger buttons. Less glare in a cab at night.'],
+  ['reddirt', 'Red dirt', ['#fbf6ef', '#b5401f', '#2a1a12'], 'Iron-ore red and sand. Feels like a WA site.'],
+  ['blueprint', 'Blueprint', ['#ffffff', '#0b5d63', '#c9d3d6'], 'Teal on white, square and ruled. Looks like an engineering tool.'],
+];
+const STYLE_KEY = 'shiftReport.style';
+function applyStyle(id) {
+  if (id === 'hivis') delete document.documentElement.dataset.style; else document.documentElement.dataset.style = id;
+  try { localStorage.setItem(STYLE_KEY, id); } catch {}
+  const s = STYLES.find(x => x[0] === id) || STYLES[0];
+  $('picker').innerHTML = '<span>Design style:</span>' + STYLES.map(([k, name, sw]) =>
+    `<button type="button" data-style-pick="${k}" aria-pressed="${k === s[0]}"><i>${sw.map(c => `<b style="background:${c}"></b>`).join('')}</i>${name}</button>`).join('') +
+    `<span class="tiny muted" style="flex-basis:100%">${esc(s[3])}</span>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-style-pick]'); if (b) applyStyle(b.dataset.stylePick); });
+applyStyle((() => { try { return localStorage.getItem(STYLE_KEY); } catch { return null; } })() || 'hivis');
+
 /* ---------- boot ---------- */
 const hot = window.claude?.hot;
 const boot = d => { if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); } renderAll(); if (report.updated) $('saved').textContent = 'Restored'; };
