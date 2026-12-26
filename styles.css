@@ -1,5 +1,5 @@
 :root{
-  color-scheme:light dark;
+  color-scheme:light;
   --font:Jost,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --head:"Shippori Mincho",Georgia,serif;
   --bg:light-dark(#fbf4ec,#14172a);
@@ -10,21 +10,21 @@
   --field:light-dark(#fffaf4,#0f1222);
   --accent:#c0462e;
   --accent-ink:#ffffff;
-  --bar:#1c2340;
-  --bar-ink:#efe6da;
-  --bar-hi:#f2c6a8;
+  --bar:#f3e6d8;
+  --bar-ink:#1c2340;
+  --bar-hi:#c0462e;
   --bad:light-dark(#b3261e,#ff8a80);
   --good:light-dark(#2f6b45,#7fd69b);
   --r:10px;
 }
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+/* always light: rice paper background with dark ink text, whatever the device theme */
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:light}
 
 /* Sumi ink: rice paper, indigo ink and a vermilion seal */
 h1,h2,h3{font-family:var(--head)}
 h2{font-weight:700}
 h2::after{content:"";display:inline-block;width:12px;height:12px;background:var(--accent);border-radius:2px;margin-left:10px;vertical-align:middle}
-.kpi.main{background:var(--ink)!important;color:var(--bg)!important}
+.kpi.main{background:var(--panel);color:var(--ink);border-left:6px solid var(--accent)}
 .kpi.main .meter i{background:var(--accent)}
 
 *{box-sizing:border-box;min-width:0}
@@ -104,7 +104,7 @@ button.del:hover{color:var(--bad)}
 .foot{padding:12px 0 24px}
 
 /* bottom bar */
-.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bar);color:var(--bar-ink);z-index:6}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bar);color:var(--bar-ink);z-index:6;border-top:1px solid var(--line)}
 .bar-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;padding-bottom:10px}
 .bar-stats{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
 .bar-stats b{color:var(--bar-hi);font-variant-numeric:tabular-nums}
