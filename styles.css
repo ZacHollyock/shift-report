@@ -21,39 +21,65 @@
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 
-/* Night shift: always dark, amber, built for glare and night use */
-:root[data-style=night]{
-  color-scheme:dark;
-  --bg:#0b0e11;--panel:#161b21;--ink:#f2f4f6;--muted:#a9b3bd;--line:#2a323b;--field:#06080a;
-  --accent:#ff9f1c;--accent-ink:#0b0e11;--bar:#000000;--bar-ink:#f2f4f6;--bar-hi:#ff9f1c;
-  --bad:#ff8a80;--good:#7fd69b;--r:14px;
+/* ---- Calm, earthy styles (Japandi direction) ---- */
+h1,h2,h3{font-family:var(--head,var(--font))}
+
+/* Japandi: warm paper, light wood, soft arches */
+:root[data-style=japandi]{
+  --font:Jost,system-ui,sans-serif;--head:"Cormorant Garamond",Georgia,serif;
+  --bg:light-dark(#f6f1ea,#1e1a17);--panel:light-dark(#ede5d9,#2a2420);--ink:light-dark(#2b2622,#f1e9de);
+  --muted:light-dark(#7a6e63,#bdb0a2);--line:light-dark(#ddd2c3,#3b332d);--field:light-dark(#fbf8f3,#171310);
+  --accent:light-dark(#8a6a4f,#c9a27e);--accent-ink:light-dark(#ffffff,#1e1a17);--bar:light-dark(#2b2622,#120f0d);--bar-ink:#f1e9de;--bar-hi:#d9b48f;
+  --r:18px;
 }
-/* Red dirt: Pilbara iron-ore red and sand */
-:root[data-style=reddirt]{
-  --font:Archivo,system-ui,sans-serif;
-  --bg:light-dark(#fbf6ef,#1a120e);--panel:light-dark(#f2e5d4,#271b15);--ink:light-dark(#2a1a12,#f6ebe0);
-  --muted:light-dark(#6e5546,#c9b3a3);--line:light-dark(#e2cfb9,#3d2c23);--field:light-dark(#fffdf9,#120c09);
-  --accent:#b5401f;--accent-ink:#ffffff;--bar:#2a1a12;--bar-ink:#f6ebe0;--bar-hi:#f2a65a;
-  --hero:#b5401f;--hero-ink:#fff7ef;--r:6px;
+:root[data-style=japandi] h2{font-weight:600;font-size:clamp(30px,5vw,44px)}
+:root[data-style=japandi] .kpi.main{border-radius:200px 200px var(--r) var(--r);padding-top:38px;text-align:center;background:var(--panel);color:var(--ink)}
+:root[data-style=japandi] .kpi.main .meter i{background:var(--accent)}
+:root[data-style=japandi] .hero{position:relative;isolation:isolate}
+:root[data-style=japandi] .hero::after{content:"";position:absolute;z-index:-1;right:-40px;top:-30px;width:220px;height:220px;border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 9px,color-mix(in srgb,var(--accent) 35%,transparent) 9px 12px);opacity:.6;pointer-events:none}
+:root[data-style=japandi] button.primary,:root[data-style=japandi] .sections a{border-radius:999px}
+
+/* Mid-century poster: cream, sage, mustard and tomato, bold headings */
+:root[data-style=poster]{
+  --font:"DM Sans",system-ui,sans-serif;--head:"Bebas Neue",Impact,sans-serif;
+  --bg:light-dark(#f1e8d5,#1b1a16);--panel:light-dark(#e6d9bd,#29271f);--ink:light-dark(#1f1d1a,#f3ead8);
+  --muted:light-dark(#5f584c,#c2b8a4);--line:light-dark(#d4c4a3,#3c392e);--field:light-dark(#fbf6ea,#141310);
+  --accent:#d9a441;--accent-ink:#1f1d1a;--bar:#1f1d1a;--bar-ink:#f3ead8;--bar-hi:#d9a441;
+  --hero:light-dark(#a9b79b,#3d4a36);--r:8px;
 }
-/* Blueprint: engineering drawing, teal on white, square and ruled */
-:root[data-style=blueprint]{
-  --font:"IBM Plex Sans",system-ui,sans-serif;
-  --bg:light-dark(#ffffff,#0d1416);--panel:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6eef0);
-  --muted:light-dark(#55606a,#9fb0b4);--line:light-dark(#c9d3d6,#2a3a3e);--field:light-dark(#ffffff,#081012);
-  --accent:light-dark(#0b5d63,#3fb5bd);--accent-ink:light-dark(#ffffff,#081012);--bar:light-dark(#0b5d63,#081012);--bar-ink:#ffffff;--bar-hi:light-dark(#bff1f4,#3fb5bd);
-  --r:3px;
+:root[data-style=poster] h2{font-weight:400;font-size:clamp(36px,6vw,56px);line-height:.95}
+:root[data-style=poster] h1{font-family:var(--head);font-weight:400;font-size:26px}
+:root[data-style=poster] .hero{background:var(--hero);margin:0 -16px;padding:28px 16px;border-bottom:6px solid #c9472b}
+:root[data-style=poster] .kpi{background:var(--bg);border:2px solid var(--ink)}
+:root[data-style=poster] .kpi.main{background:var(--accent);border-color:var(--ink)}
+:root[data-style=poster] .kpi b{font-family:var(--head);font-weight:400}
+:root[data-style=poster] button.primary{border:2px solid var(--ink)}
+
+/* Sage and clay: soft organic shapes, sage green with clay accents */
+:root[data-style=sage]{
+  --font:"DM Sans",system-ui,sans-serif;--head:"DM Serif Display",Georgia,serif;
+  --bg:light-dark(#f4f1ea,#171b17);--panel:light-dark(#e6e9de,#222822);--ink:light-dark(#263028,#e9eee5);
+  --muted:light-dark(#5e6b5f,#aab6aa);--line:light-dark(#d3d9cb,#334033);--field:light-dark(#fbfaf6,#121512);
+  --accent:light-dark(#6f8460,#9fb58e);--accent-ink:light-dark(#ffffff,#121512);--bar:light-dark(#263028,#0e110e);--bar-ink:#e9eee5;--bar-hi:#e0a878;
+  --r:24px;
 }
-:root[data-style=blueprint] .row,:root[data-style=blueprint] .kpi:not(.main){border:1px solid var(--line)}
-:root[data-style=blueprint] h2{border-bottom:2px solid var(--accent);padding-bottom:8px;display:inline-block}
-:root[data-style=reddirt] .hero{background:var(--hero);color:var(--hero-ink);border-radius:0;margin:0 -16px;padding:28px 16px}
-:root[data-style=reddirt] .hero .muted{color:var(--hero-ink);opacity:.85}
-:root[data-style=reddirt] .hero button.ghost{background:transparent;color:var(--hero-ink);border-color:rgba(255,255,255,.5)}
-:root[data-style=reddirt] .hero button.primary{background:#fff7ef;color:#2a1a12;border-color:#fff7ef}
-:root[data-style=reddirt] .kpi{background:rgba(255,255,255,.12);color:var(--hero-ink)}
-:root[data-style=reddirt] .kpi.main{background:#fff7ef;color:#2a1a12}
-:root[data-style=night] input,:root[data-style=night] select,:root[data-style=night] textarea{font-size:17px;min-height:50px}
-:root[data-style=night] button{min-height:50px}
+:root[data-style=sage] h2{font-weight:400}
+:root[data-style=sage] .kpi:nth-child(3n+2){background:color-mix(in srgb,#e0a878 30%,var(--panel))}
+:root[data-style=sage] .kpi.main{border-radius:var(--r) 120px var(--r) var(--r)}
+:root[data-style=sage] button{border-radius:999px}
+
+/* Sumi ink: rice paper, indigo ink and a vermilion seal */
+:root[data-style=sumi]{
+  --font:Jost,system-ui,sans-serif;--head:"Shippori Mincho",Georgia,serif;
+  --bg:light-dark(#fbf4ec,#14172a);--panel:light-dark(#f3e6d8,#1e2238);--ink:light-dark(#1c2340,#efe6da);
+  --muted:light-dark(#5c6178,#b4b0bd);--line:light-dark(#e6d5c2,#30354f);--field:light-dark(#fffaf4,#0f1222);
+  --accent:#c0462e;--accent-ink:#ffffff;--bar:#1c2340;--bar-ink:#efe6da;--bar-hi:#f2c6a8;
+  --r:10px;
+}
+:root[data-style=sumi] h2{font-weight:700}
+:root[data-style=sumi] h2::after{content:"";display:inline-block;width:12px;height:12px;background:var(--accent);border-radius:2px;margin-left:10px;vertical-align:middle}
+:root[data-style=sumi] .kpi.main{background:var(--ink);color:var(--bg)}
+:root[data-style=sumi] .kpi.main .meter i{background:var(--accent)}
 
 /* style picker (preview only) */
 .picker{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:14px 0 0;font-size:14px;font-weight:600}

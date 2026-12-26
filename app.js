@@ -371,10 +371,11 @@ window.ShiftSample = () => {
 
 /* ---------- design style picker ---------- */
 const STYLES = [
-  ['hivis', 'Hi-vis', ['#ffffff', '#ffd84a', '#101418'], 'Clean white with safety yellow. Easy to read in daylight.'],
-  ['night', 'Night shift', ['#0b0e11', '#ff9f1c', '#161b21'], 'Dark with amber and bigger buttons. Less glare in a cab at night.'],
-  ['reddirt', 'Red dirt', ['#fbf6ef', '#b5401f', '#2a1a12'], 'Iron-ore red and sand. Feels like a WA site.'],
-  ['blueprint', 'Blueprint', ['#ffffff', '#0b5d63', '#c9d3d6'], 'Teal on white, square and ruled. Looks like an engineering tool.'],
+  ['hivis', 'Hi-vis', ['#ffffff', '#ffd84a', '#101418'], 'Clean white with safety yellow. The original, for comparison.'],
+  ['japandi', 'Japandi', ['#f6f1ea', '#8a6a4f', '#ede5d9'], 'Warm paper, light wood and soft arches, with an elegant serif for headings.'],
+  ['poster', 'Mid-century poster', ['#f1e8d5', '#a9b79b', '#d9a441'], 'Cream, sage, mustard and a tomato line, with bold poster headings.'],
+  ['sage', 'Sage and clay', ['#f4f1ea', '#6f8460', '#e0a878'], 'Soft, rounded shapes in sage green with clay accents.'],
+  ['sumi', 'Sumi ink', ['#fbf4ec', '#1c2340', '#c0462e'], 'Rice paper, indigo ink and a vermilion seal mark.'],
 ];
 const STYLE_KEY = 'shiftReport.style';
 function applyStyle(id) {
@@ -386,7 +387,7 @@ function applyStyle(id) {
     `<span class="tiny muted" style="flex-basis:100%">${esc(s[3])}</span>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-style-pick]'); if (b) applyStyle(b.dataset.stylePick); });
-applyStyle((() => { try { return localStorage.getItem(STYLE_KEY); } catch { return null; } })() || 'hivis');
+applyStyle((() => { try { const v = localStorage.getItem(STYLE_KEY); return STYLES.some(x => x[0] === v) ? v : null; } catch { return null; } })() || 'japandi');
 
 /* ---------- boot ---------- */
 const hot = window.claude?.hot;
