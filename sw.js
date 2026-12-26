@@ -1,5 +1,5 @@
 // Caches the app so it opens and works with no signal in the pit.
-const CACHE = 'shift-report-v2';
+const CACHE = 'shift-report-v3';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'export.js', 'vendor/exceljs.min.js', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
