@@ -26,15 +26,26 @@
     </div>
     <div class="top-actions">
       <span id="saved" class="saved" aria-live="polite"></span>
-      <button type="button" class="ghost" id="btnSettings">Site settings</button>
+      <a class="btn ghost" id="btnSetup" href="#setup">Site setup</a>
     </div>
   </div>
-  <nav class="wrap scroll sections" aria-label="Report sections">
+  <nav class="wrap scroll sections" id="reportNav" aria-label="Report sections">
     <a href="#details">Shift</a><a href="#safety">Safety</a><a href="#production">Production</a><a href="#equipment">Equipment</a><a href="#drill">Drill &amp; blast</a><a href="#handover">Handover</a><a href="#export">Export</a>
   </nav>
 </header>
 
-<main class="wrap">
+<main class="wrap" id="reportView">
+  <div class="banner" id="setupBanner" hidden>
+    <div>
+      <b>Load your site setup to get started</b>
+      <p class="muted">Upload your site setup file and the pits, fleet and crews fill in for you. No file yet? Make one in Site setup, or try the demo site.</p>
+    </div>
+    <div class="hero-actions">
+      <label class="btn primary file-btn">Upload setup file<input type="file" id="setupUpload" accept=".xlsx"></label>
+      <button type="button" class="ghost" id="btnDemoSite">Try the demo site</button>
+    </div>
+  </div>
+
   <section class="hero">
     <div>
       <p class="lede">Fill this in before you knock off. It saves as you type, and the Export button turns it into an Excel workbook ready to send.</p>
@@ -51,6 +62,8 @@
   <section id="details" class="card">
     <h2>Shift details</h2>
     <div class="grid" id="detailsBody"></div>
+    <h3>Crew on shift</h3>
+    <div id="crewList" class="people"></div>
   </section>
 
   <section id="safety" class="card">
@@ -63,7 +76,7 @@
 
   <section id="production" class="card">
     <h2>Production</h2>
-    <p class="muted">One line per excavator, material and destination. BCM and tonnes come from the truck factors and material densities in Site settings.</p>
+    <p class="muted">One line per excavator, material and destination. BCM and tonnes come from the truck factors and material densities in Site setup.</p>
     <div id="productionList" class="rows"></div>
     <button type="button" class="add" data-add="production">Add load line</button>
   </section>
@@ -114,20 +127,54 @@
   </div>
 </div>
 
-<dialog id="settings">
-  <form method="dialog" id="settingsForm">
-    <h2>Site settings</h2>
-    <p class="muted">These stay on this device and carry over to every new report.</p>
+<main class="wrap" id="setupView" hidden>
+  <section class="hero setup-hero">
+    <div>
+      <h2>Site setup</h2>
+      <p class="lede">Enter your site once: pits, fleet, crews and the factors behind the numbers. Save it as an Excel file, then upload that file on any device and every report starts filled in.</p>
+      <div class="hero-actions">
+        <button type="button" class="primary" id="btnSaveSetup">Save setup as Excel</button>
+        <label class="btn ghost file-btn">Upload setup file<input type="file" id="setupUpload2" accept=".xlsx"></label>
+        <a class="btn ghost" href="#details">Back to the report</a>
+      </div>
+      <p id="setupMsg" class="muted" aria-live="polite"></p>
+      <p class="tiny muted">The setup stays on this device too, so you only need to upload it once per device. Keep the file somewhere your crews can reach, like the site's shared drive. You can also edit it straight in Excel.</p>
+    </div>
+    <div class="kpis" id="setupKpis"></div>
+  </section>
+
+  <section class="card">
+    <h2>Site details</h2>
     <div class="grid" id="settingsBody"></div>
-    <h3>Truck factors</h3>
+  </section>
+  <section class="card">
+    <h2>Pits and areas</h2>
+    <div id="pitList" class="rows"></div>
+    <button type="button" class="add" data-add="pits">Add pit or area</button>
+  </section>
+  <section class="card">
+    <h2>Fleet</h2>
+    <p class="muted">Every unit on site. The report's equipment list fills in from this.</p>
+    <div id="fleetList" class="rows"></div>
+    <button type="button" class="add" data-add="fleet">Add unit</button>
+  </section>
+  <section class="card">
+    <h2>Crews</h2>
+    <p class="muted">Pick a crew on the report and these people fill in as the crew on shift, and as operators to choose from.</p>
+    <div id="crewSetup" class="rows"></div>
+    <button type="button" class="add" data-add="crews">Add crew</button>
+  </section>
+  <section class="card">
+    <h2>Truck factors</h2>
     <div id="truckList" class="rows"></div>
     <button type="button" class="add" data-add="trucks">Add truck type</button>
-    <h3>Material densities</h3>
+  </section>
+  <section class="card">
+    <h2>Material densities</h2>
     <div id="materialList" class="rows"></div>
     <button type="button" class="add" data-add="materials">Add material</button>
-    <div class="hero-actions end"><button class="primary" value="close">Done</button></div>
-  </form>
-</dialog>
+  </section>
+</main>
 
 <dialog id="confirm">
   <form method="dialog">
@@ -142,5 +189,6 @@
 <script src="vendor/exceljs.min.js" defer></script>
 <script src="app.js" defer></script>
 <script src="export.js" defer></script>
+<script src="setup-io.js" defer></script>
 </body>
 </html>

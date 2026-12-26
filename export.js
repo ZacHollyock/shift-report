@@ -109,6 +109,15 @@ async function build() {
   [24, 8, 46, 40, 18].forEach((w, i) => ws.getColumn(i + 1).width = w);
   ['C', 'D'].forEach(k => ws.getColumn(k).alignment = { wrapText: true, vertical: 'top' });
 
+  /* ---- Crew ---- */
+  const wc = wb.addWorksheet('Crew');
+  title(wc, 'Crew on shift', sub);
+  header(wc, 4, ['Name', 'Role', 'On shift']);
+  R.personnel.forEach((x, i) => { wc.getRow(5 + i).values = [x.name, x.role, x.present ? 'Yes' : 'Away']; });
+  if (!R.personnel.length) wc.getCell('A5').value = 'No crew list for this shift';
+  body(wc, 5, 4 + Math.max(R.personnel.length, 1), 3);
+  [26, 24, 12].forEach((w, i) => wc.getColumn(i + 1).width = w);
+
   /* ---- Drill & Blast ---- */
   const wdb = wb.addWorksheet('Drill & Blast');
   title(wdb, 'Drill and blast', sub);
@@ -153,6 +162,7 @@ async function build() {
     ['Average availability', f(`Equipment!I${eTot}`, c.avail), null, null, '0%'],
     ['Average utilisation', f(`Equipment!J${eTot}`, c.util), null, null, '0%'],
     ['Delay minutes', f(`Delays!F${dTot}`, dMins), null, null, '#,##0'],
+    ['Crew on shift', R.personnel.length ? `${R.personnel.filter(x => x.present).length} of ${R.personnel.length}` : 'Not recorded', null, null, '@'],
     ['Safety items logged', R.safety.items.length, null, null, '0'],
     ['Blast fired', b.fired ? `Yes (${b.shot || 'shot'})` : 'No', null, null, '@'],
   ];
@@ -181,12 +191,21 @@ async function build() {
   [dp, de].forEach(w => { w.getColumn(1).numFmt = 'yyyy-mm-dd'; w.columns.forEach(col => { col.width = 14; }); });
 
   // Summary first, then the report sections in reading order, data tabs last
-  const order = ['Summary', 'Safety', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'Data_Production', 'Data_Equipment'];
+  const order = ['Summary', 'Safety', 'Crew', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'Data_Production', 'Data_Equipment'];
   order.forEach((name, i) => { wb.getWorksheet(name).orderNo = i; });
   wb.worksheets.forEach(w => { w.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }; });
   wb.views = [{ activeTab: 0, firstSheet: 0 }];
   return wb;
 }
+
+async function saveBlob(name, blob) {
+  if (dl) { await dl.save({ filename: name, data: blob }); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+window.ShiftSaveBlob = saveBlob;
 
 async function exportXlsx() {
   const msg = $('exportMsg');
@@ -197,14 +216,7 @@ async function exportXlsx() {
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const name = fileName();
-    if (dl) {
-      await dl.save({ filename: name, data: blob });
-    } else {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob); a.download = name;
-      document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    }
+    await saveBlob(name, blob);
     msg.textContent = `Saved ${name}. Attach it to your email or drop it in the shared drive.`;
   } catch (e) {
     msg.textContent = e?.code === 'declined' ? 'Download cancelled.' : `Could not save the file (${e?.message || e}).`;

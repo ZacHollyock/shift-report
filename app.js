@@ -25,13 +25,15 @@ const defaultSettings = () => ({
   site: '', shiftHours: 12, bcmTarget: 0, email: '',
   trucks: [{ type: 'CAT 777', bcm: 35 }, { type: 'CAT 785', bcm: 50 }, { type: 'CAT 789', bcm: 70 }],
   materials: [{ name: 'Ore', sg: 2.7 }, { name: 'Low grade', sg: 2.6 }, { name: 'Waste', sg: 2.4 }, { name: 'Topsoil', sg: 1.8 }],
+  pits: [], fleet: [], crews: [],
 });
+const hasSetup = () => !!(settings.pits.length || settings.fleet.length || settings.crews.length);
 
 const blank = () => ({
   v: 1,
   details: { date: today(), shift: 'Day', pit: '', supervisor: '', crew: '', weather: 'Fine', start: '06:00', end: '18:00' },
   safety: { prestart: false, toolbox: '', items: [] },
-  production: [], equipment: [], delays: [], drill: [],
+  personnel: [], production: [], equipment: [], delays: [], drill: [],
   blast: { fired: false, shot: '', time: '', bcm: '' },
   handover: { notes: '', next: '' },
   updated: null,
@@ -110,13 +112,31 @@ function renderDetails() {
   $('detailsBody').innerHTML = [
     field('Date', 'details.date', d.date, 'date', 'required'),
     select('Shift', 'details.shift', d.shift, ['Day', 'Night']),
-    field('Pit or area', 'details.pit', d.pit, 'text', 'placeholder="e.g. Pit 3"'),
-    field('Supervisor', 'details.supervisor', d.supervisor, 'text', 'autocomplete="name" required'),
-    field('Crew', 'details.crew', d.crew, 'text', 'placeholder="e.g. B crew"'),
+    settings.pits.length ? select('Pit or area', 'details.pit', d.pit, settings.pits.map(x => x.name).filter(Boolean), 'Pick a pit') : field('Pit or area', 'details.pit', d.pit, 'text', 'placeholder="e.g. Pit 3"'),
+    settings.crews.length ? select('Crew', 'details.crew', d.crew, settings.crews.map(x => x.name).filter(Boolean), 'Pick a crew') : field('Crew', 'details.crew', d.crew, 'text', 'placeholder="e.g. B crew"'),
+    field('Supervisor', 'details.supervisor', d.supervisor, 'text', 'autocomplete="name" required list="peopleList"'),
     select('Weather', 'details.weather', d.weather, WEATHER),
     field('Shift start', 'details.start', d.start, 'time'),
     field('Shift end', 'details.end', d.end, 'time'),
-  ].join('');
+  ].join('') + `<datalist id="peopleList">${opts(report.personnel.map(x => x.name).filter(Boolean))}</datalist>`;
+  renderCrew();
+}
+function renderCrew() {
+  const list = report.personnel;
+  $('crewList').innerHTML = list.length ? list.map((x, i) => `<label class="person${x.present ? '' : ' away'}" for="f-personnel-${i}-present">
+      <input type="checkbox" id="f-personnel-${i}-present" data-p="personnel.${i}.present"${x.present ? ' checked' : ''}>
+      <span>${esc(x.name)}<small>${esc(x.role || '')}${x.present ? '' : ' · away'}</small></span></label>`).join('')
+    : empty(settings.crews.length ? 'Pick a crew above and its people show here. Untick anyone who is away.' : 'Add crews in Site setup and they show here when you pick one.');
+}
+function applyCrew() {
+  const crew = settings.crews.find(c => c.name === report.details.crew);
+  if (!crew) return;
+  report.personnel = crew.people.filter(x => x.name).map(x => ({ name: x.name, role: x.role || '', present: true }));
+  const sup = crew.people.find(x => /supervisor/i.test(x.role || ''));
+  if (sup && !report.details.supervisor) report.details.supervisor = sup.name;
+  if (!report.equipment.length && settings.fleet.length) {
+    report.equipment = settings.fleet.filter(f => f.unit).map(f => ({ unit: f.unit, type: f.type || 'Other', operator: '', smuStart: '', smuEnd: '' }));
+  }
 }
 function renderSafety() {
   const s = report.safety;
@@ -144,10 +164,12 @@ function renderProduction() {
     : empty('No loads yet. Add a line for each excavator and material.');
 }
 function renderEquipment() {
+  const operators = report.personnel.filter(x => x.present).map(x => x.name);
+  report.equipment.forEach(e => { if (e.operator && !operators.includes(e.operator) && operators.length) operators.push(e.operator); });
   $('equipmentList').innerHTML = report.equipment.length ? report.equipment.map((r, i) => `<div class="row">
       ${field('Unit', `equipment.${i}.unit`, r.unit, 'text', 'placeholder="e.g. EX01"')}
       ${select('Type', `equipment.${i}.type`, r.type, EQUIP_TYPES)}
-      ${field('Operator', `equipment.${i}.operator`, r.operator)}
+      ${operators.length ? select('Operator', `equipment.${i}.operator`, r.operator, operators, 'Pick') : field('Operator', `equipment.${i}.operator`, r.operator)}
       ${field('SMU start', `equipment.${i}.smuStart`, r.smuStart, 'number')}
       ${field('SMU end', `equipment.${i}.smuEnd`, r.smuEnd, 'number')}
       ${out('Operating hrs', `e${i}op`)}${out('Availability', `e${i}av`)}${out('Utilisation', `e${i}ut`)}
@@ -180,11 +202,29 @@ function renderHandover() {
   $('handoverBody').innerHTML = field('Shift comments', 'handover.notes', h.notes, 'textarea', 'placeholder="How the shift went, what held things up, anything the superintendent should know"') +
     field('For the next shift', 'handover.next', h.next, 'textarea', 'placeholder="Where each digger is, what is set up, what to watch for"');
 }
-function renderSettings() {
+function renderSetup() {
   $('settingsBody').innerHTML = field('Site name', '@settings.site', settings.site, 'text', 'placeholder="e.g. Iron Wattle"') +
     field('Shift length (hours)', '@settings.shiftHours', settings.shiftHours, 'number', 'min="1" max="24"') +
     field('BCM target per shift', '@settings.bcmTarget', settings.bcmTarget, 'number', 'min="0"') +
     field('Send reports to (email)', '@settings.email', settings.email, 'email', 'placeholder="Separate addresses with commas"');
+  $('pitList').innerHTML = settings.pits.length ? settings.pits.map((r, i) => `<div class="row">
+      ${field('Pit or area', `@settings.pits.${i}.name`, r.name, 'text', 'placeholder="e.g. Pit 3"')}
+      ${del('@settings.pits', i)}</div>`).join('') : empty('No pits yet.');
+  $('fleetList').innerHTML = settings.fleet.length ? settings.fleet.map((r, i) => `<div class="row">
+      ${field('Unit', `@settings.fleet.${i}.unit`, r.unit, 'text', 'placeholder="e.g. DT11"')}
+      ${select('Type', `@settings.fleet.${i}.type`, r.type, EQUIP_TYPES)}
+      ${field('Make and model', `@settings.fleet.${i}.model`, r.model, 'text', 'placeholder="e.g. CAT 785"')}
+      ${del('@settings.fleet', i)}</div>`).join('') : empty('No units yet.');
+  $('crewSetup').innerHTML = settings.crews.length ? settings.crews.map((c, i) => `<div class="crew-card">
+      <div class="grid">${field('Crew name', `@settings.crews.${i}.name`, c.name, 'text', 'placeholder="e.g. A crew"')}</div>
+      <div class="rows">${c.people.map((x, j) => `<div class="row">
+        ${field('Name', `@settings.crews.${i}.people.${j}.name`, x.name)}
+        ${field('Role', `@settings.crews.${i}.people.${j}.role`, x.role, 'text', 'list="roleList"')}
+        ${del(`@settings.crews.${i}.people`, j)}</div>`).join('')}</div>
+      <button type="button" class="add" data-add="person" data-list="@settings.crews.${i}.people">Add person to ${esc(c.name || 'this crew')}</button>
+      <button type="button" class="del" data-del="@settings.crews" data-i="${i}">Remove crew</button></div>`).join('') +
+      `<datalist id="roleList">${opts(['Supervisor', 'Excavator operator', 'Truck operator', 'Driller', 'Dozer operator', 'Grader operator', 'Water cart operator', 'Trainee'])}</datalist>`
+    : empty('No crews yet.');
   $('truckList').innerHTML = settings.trucks.map((r, i) => `<div class="row">
       ${field('Truck type', `@settings.trucks.${i}.type`, r.type)}
       ${field('BCM per load', `@settings.trucks.${i}.bcm`, r.bcm, 'number', 'min="0"')}
@@ -193,11 +233,22 @@ function renderSettings() {
       ${field('Material', `@settings.materials.${i}.name`, r.name)}
       ${field('Density (t per BCM)', `@settings.materials.${i}.sg`, r.sg, 'number', 'min="0"')}
       ${del('@settings.materials', i)}</div>`).join('');
+  setupKpis();
+}
+function setupKpis() {
+  const people = settings.crews.reduce((a, c) => a + c.people.filter(x => x.name).length, 0);
+  $('setupKpis').innerHTML = `
+    <div class="kpi main"><span>Site</span><b>${esc(settings.site || 'Not named yet')}</b></div>
+    <div class="kpi"><span>Pits</span><b>${settings.pits.filter(x => x.name).length}</b></div>
+    <div class="kpi"><span>Units</span><b>${settings.fleet.filter(x => x.unit).length}</b></div>
+    <div class="kpi"><span>People</span><b>${people}</b></div>`;
 }
 function renderAll() {
   renderDetails(); renderSafety(); renderProduction(); renderEquipment(); renderDrill(); renderHandover();
+  $('setupBanner').hidden = hasSetup();
   update();
 }
+function rerenderEverything() { renderAll(); if (!$('setupView').hidden) renderSetup(); }
 
 /* ---------- live totals ---------- */
 function update() {
@@ -251,7 +302,7 @@ function setPath(path, value) {
   o[parts.at(-1)] = value;
 }
 function getList(name) {
-  if (name.startsWith('@settings.')) return settings[name.slice(10)];
+  if (name.startsWith('@settings.')) return name.slice(10).split('.').reduce((o, k) => o[k], settings);
   return name.split('.').reduce((o, k) => o[k], report);
 }
 let saveTimer;
@@ -272,7 +323,9 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const p = e.target.dataset?.p; if (!p) return;
   if (/^equipment\.\d+\.(unit|type)$/.test(p)) { renderProduction(); renderEquipment(); update(); }
-  if (/^@settings\.(trucks|materials)/.test(p)) { renderProduction(); update(); }
+  if (p === 'details.crew') { applyCrew(); renderAll(); save(); }
+  if (/^personnel\.\d+\.present$/.test(p)) { renderCrew(); renderEquipment(); update(); }
+  if (p.startsWith('@settings.')) { renderAll(); setupKpis(); }
 });
 
 const ROW = {
@@ -283,24 +336,26 @@ const ROW = {
   'drill': () => ({ rig: '', pattern: '', holes: '', metres: '', hours: '' }),
   'trucks': () => ({ type: '', bcm: '' }),
   'materials': () => ({ name: '', sg: '' }),
+  'pits': () => ({ name: '' }),
+  'fleet': () => ({ unit: '', type: 'Truck', model: '' }),
+  'crews': () => ({ name: '', people: [] }),
+  'person': () => ({ name: '', role: '' }),
 };
-const LIST = { safety: 'safety.items', production: 'production', equipment: 'equipment', delays: 'delays', drill: 'drill', trucks: '@settings.trucks', materials: '@settings.materials' };
-const RERENDER = { 'safety.items': renderSafety, production: renderProduction, equipment: () => { renderEquipment(); renderProduction(); }, delays: renderEquipment, drill: renderDrill, '@settings.trucks': () => { renderSettings(); renderProduction(); }, '@settings.materials': () => { renderSettings(); renderProduction(); } };
+const LIST = { safety: 'safety.items', production: 'production', equipment: 'equipment', delays: 'delays', drill: 'drill', trucks: '@settings.trucks', materials: '@settings.materials', pits: '@settings.pits', fleet: '@settings.fleet', crews: '@settings.crews' };
 
 document.addEventListener('click', e => {
   const add = e.target.closest('[data-add]');
   if (add) {
-    const name = LIST[add.dataset.add];
+    const name = add.dataset.list || LIST[add.dataset.add];
     getList(name).push(ROW[add.dataset.add]());
-    RERENDER[name](); update(); save();
-    const box = add.previousElementSibling; box?.lastElementChild?.querySelector('input,select')?.focus();
+    rerenderEverything(); save();
     return;
   }
   const d = e.target.closest('[data-del]');
   if (d) {
     const name = d.dataset.del;
     getList(name).splice(+d.dataset.i, 1);
-    RERENDER[name](); update(); save();
+    rerenderEverything(); save();
   }
 });
 
@@ -317,25 +372,81 @@ $('btnNext').onclick = async () => {
   if (d.shift === 'Night') next.setDate(next.getDate() + 1);
   n.details = { ...d, date: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`, shift: d.shift === 'Day' ? 'Night' : 'Day', start: d.end, end: d.start };
   n.equipment = old.equipment.map(e => ({ ...e, smuStart: e.smuEnd, smuEnd: '' }));
+  n.personnel = old.personnel.map(x => ({ ...x, present: true }));
   n.production = old.production.map(p => ({ ...p, loads: '' }));
   n.drill = old.drill.map(r => ({ ...r, holes: '', metres: '', hours: '' }));
   report = n; renderAll(); save(); scrollTo({ top: 0 });
 };
 $('btnClear').onclick = async () => {
-  if (!await ask('Clear the whole report and start blank? Site settings stay as they are.')) return;
+  if (!await ask('Clear the whole report and start blank? Site setup stays as it is.')) return;
   report = blank(); renderAll(); save();
 };
 $('btnSample').onclick = async () => {
   if ((report.production.length || report.equipment.length) && !await ask('Replace what is on screen with the made-up sample shift?')) return;
-  report = window.ShiftSample(); if (!settings.site) settings.site = 'Iron Wattle (demo)';
-  if (!num(settings.bcmTarget)) settings.bcmTarget = 22000;
+  if (!hasSetup()) settings = demoSetup();
+  report = window.ShiftSample();
   renderAll(); save();
 };
-$('btnSettings').onclick = () => { renderSettings(); $('settings').showModal(); };
-$('settings').addEventListener('close', () => { renderAll(); save(); });
+
+/* ---------- site setup: views, demo site, file upload ---------- */
+function route() {
+  const setup = location.hash === '#setup';
+  $('setupView').hidden = !setup; $('reportView').hidden = setup;
+  $('reportNav').hidden = setup; $('bar').hidden = setup;
+  if (setup) { renderSetup(); scrollTo({ top: 0 }); }
+}
+addEventListener('hashchange', route);
+function useSetup(next, msg) {
+  settings = Object.assign(defaultSettings(), next);
+  if (report.details.pit && settings.pits.length && !settings.pits.some(x => x.name === report.details.pit)) report.details.pit = '';
+  if (report.details.crew && settings.crews.length && !settings.crews.some(x => x.name === report.details.crew)) report.details.crew = '';
+  save(); rerenderEverything();
+  for (const id of ['setupMsg', 'exportMsg']) if ($(id) && msg) $(id).textContent = msg;
+}
+$('btnDemoSite').onclick = () => useSetup(demoSetup(), 'Demo site loaded. Pick a crew under Shift details to fill in the people and fleet.');
+async function upload(e) {
+  const file = e.target.files?.[0]; e.target.value = '';
+  if (!file) return;
+  const msgEl = location.hash === '#setup' ? $('setupMsg') : $('setupBanner').querySelector('p');
+  try {
+    const next = await window.ShiftSetupIO.read(file);
+    useSetup(next, `Loaded ${next.site || 'your site'}: ${next.pits.length} pits, ${next.fleet.length} units and ${next.crews.length} crews.`);
+    if (location.hash !== '#setup') { $('exportMsg').textContent = ''; scrollTo({ top: 0 }); }
+  } catch (err) { msgEl.textContent = `That file couldn't be read as a site setup (${err.message || err}). Save one from Site setup and try again.`; }
+}
+$('setupUpload').addEventListener('change', upload);
+$('setupUpload2').addEventListener('change', upload);
+$('btnSaveSetup').onclick = async () => {
+  const msg = $('setupMsg');
+  try { const name = await window.ShiftSetupIO.save(settings); msg.textContent = `Saved ${name}. Upload it on any device to load this site.`; }
+  catch (err) { msg.textContent = err?.code === 'declined' ? 'Download cancelled.' : `Could not save the file (${err?.message || err}).`; }
+};
+
+/* made-up demo site, not a real operation */
+function demoSetup() {
+  return Object.assign(defaultSettings(), {
+    site: 'Iron Wattle (demo)', shiftHours: 12, bcmTarget: 22000, email: '',
+    trucks: [{ type: 'CAT 777', bcm: 35 }, { type: 'CAT 785', bcm: 50 }, { type: 'CAT 789', bcm: 70 }],
+    pits: [{ name: 'Pit 3' }, { name: 'Pit 1' }, { name: 'North cutback' }],
+    fleet: [
+      { unit: 'EX01', type: 'Excavator', model: 'Hitachi EX2600' }, { unit: 'EX02', type: 'Excavator', model: 'Liebherr R9250' },
+      { unit: 'DT11', type: 'Truck', model: 'CAT 785' }, { unit: 'DT12', type: 'Truck', model: 'CAT 785' }, { unit: 'DT14', type: 'Truck', model: 'CAT 785' },
+      { unit: 'DT15', type: 'Truck', model: 'CAT 777' }, { unit: 'DR02', type: 'Drill', model: 'Epiroc D65' },
+      { unit: 'DZ01', type: 'Dozer', model: 'CAT D10' }, { unit: 'GR01', type: 'Grader', model: 'CAT 16M' }, { unit: 'WC01', type: 'Water cart', model: 'CAT 777 water cart' }],
+    crews: [
+      { name: 'A crew', people: [
+        { name: 'Priya Shah', role: 'Supervisor' }, { name: 'D. Kowalski', role: 'Excavator operator' }, { name: 'H. Tran', role: 'Excavator operator' },
+        { name: 'B. Okafor', role: 'Truck operator' }, { name: 'C. Murray', role: 'Truck operator' }, { name: 'E. Silva', role: 'Truck operator' },
+        { name: 'F. Lindqvist', role: 'Driller' }, { name: 'G. Rossi', role: 'Dozer operator' }] },
+      { name: 'B crew', people: [
+        { name: 'Sam Carter', role: 'Supervisor' }, { name: 'J. Nguyen', role: 'Excavator operator' }, { name: 'R. Patel', role: 'Excavator operator' },
+        { name: 'K. Wilson', role: 'Truck operator' }, { name: 'L. Brown', role: 'Truck operator' }, { name: 'M. Singh', role: 'Truck operator' },
+        { name: 'T. Moore', role: 'Driller' }, { name: 'A. Clarke', role: 'Dozer operator' }, { name: 'N. Hughes', role: 'Water cart operator' }] }],
+  });
+}
 
 /* expose for export.js */
-window.Shift = { get report() { return report; }, get settings() { return settings; }, calc, problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
+window.Shift = { get report() { return report; }, get settings() { return settings; }, defaultSettings, calc, problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
 
 /* ---------- sample shift (synthetic) ---------- */
 window.ShiftSample = () => {
@@ -344,6 +455,7 @@ window.ShiftSample = () => {
   r.safety = { prestart: true, toolbox: 'Heat stress and hydration', items: [
     { type: 'Near miss', time: '09:40', desc: 'Light vehicle entered haul road without radio call at ramp 2', action: 'Stopped traffic, driver re-briefed on radio protocol', reported: 'Superintendent' },
     { type: 'Hazard', time: '14:15', desc: 'Windrow low on west side of ramp 1', action: 'Dozer DZ01 rebuilt windrow', reported: 'Day shift log' }] };
+  r.personnel = demoSetup().crews[1].people.map(x => ({ ...x, present: x.name !== 'N. Hughes' }));
   r.equipment = [
     { unit: 'EX01', type: 'Excavator', operator: 'J. Nguyen', smuStart: '12450.2', smuEnd: '12461.0' },
     { unit: 'EX02', type: 'Excavator', operator: 'R. Patel', smuStart: '9871.4', smuEnd: '9879.9' },
@@ -374,6 +486,7 @@ const hot = window.claude?.hot;
 try { localStorage.removeItem('shiftReport.style'); } catch {}
 const boot = d => { if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); } renderAll(); if (report.updated) $('saved').textContent = 'Restored'; };
 hot?.ready ? hot.ready(boot) : boot();
+route();
 
 // offline install (GitHub Pages only; sandboxed previews ignore it)
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.claude) {

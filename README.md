@@ -16,22 +16,31 @@ An end-of-shift production report for open-pit mining supervisors. The superviso
 | Equipment | SMU readings per unit, with availability and utilisation worked out from the delays |
 | Delays | Delay codes (breakdown, planned maintenance, weather, blast clearance and more) with minutes |
 | Drill and blast | Holes, metres and drill hours per rig, metres per hour, and any blast fired |
+| Crew on shift | People from the chosen crew, with anyone away unticked |
 | Handover | Shift comments and notes for the next shift |
 
 ## The Excel export
 
 One workbook named like `Shift Report - 2026-12-26 - Day Shift - Pit 3 - Site.xlsx`, with tabs:
 
+- **Crew:** who was on shift and who was away.
 - **Summary:** shift details and the key numbers against target. Every number is a formula linked to the other tabs.
 - **Safety, Production, Equipment, Delays, Drill & Blast, Handover:** one tab per section, with totals as live formulas. Equipment availability and utilisation use `SUMIFS` over the Delays tab, so editing a delay updates them.
 - **Data_Production and Data_Equipment:** flat Excel tables, one row per line, with date, shift, site and pit on every row. Point Power BI at a folder of these files and append them to build a production history.
+
+## Site setup
+
+Each site sets itself up once in the **Site setup** tab: site name, pits, fleet, crews (people and roles), truck factors and material densities. **Save setup as Excel** downloads a workbook (`Site setup - <site>.xlsx`) with a tab for each list, which can also be edited straight in Excel.
+
+On any device, upload that file (from Site setup, or the banner on the report) and every report starts ready: the pit and crew become dropdowns, picking a crew fills in the crew on shift (untick anyone away), sets the supervisor and loads the fleet as the equipment list, and operators are picked from the people on shift. The setup is remembered on the device after the first upload.
+
+Real names live only in each site's own setup file, never in this repo. **Try the demo site** loads a made-up site (Iron Wattle) to explore.
 
 ## Other features
 
 - **Start next shift:** keeps the crew, supervisor and equipment list, carries SMU end readings across as the next start readings, and flips day to night.
 - **Email it:** opens your email app with the subject and a summary filled in (attach the file yourself).
 - **Copy summary:** a short text summary for a message or radio handover.
-- **Site settings:** truck factors, material densities, shift length, BCM target and report recipients, kept on the device.
 - **Works offline:** on the hosted site it caches itself, so it opens with no signal and can be added to a tablet's home screen.
 
 ## Privacy
