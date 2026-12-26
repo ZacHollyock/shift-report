@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift report</title>
+<meta name="claude:search" content="A mobile-friendly end-of-shift report form for open-pit mining production supervisors. You fill in shift details, safety, truck loads, equipment hours and delays, drill and blast and handover notes, and it exports a formatted Excel workbook. Clean yellow and charcoal layout with live totals. Also called a supervisor's shift log or production report.">
+<meta name="theme-color" content="#ffd84a">
+<meta name="description" content="End-of-shift production report for open-pit mining supervisors. Fill it in on a phone or tablet and export a formatted Excel workbook.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#101418"/><path d="M6 22h20l-4-8h-5l-2-4H9z" fill="#ffd84a"/><circle cx="11" cy="23.5" r="2.5" fill="#ffd84a"/><circle cx="21" cy="23.5" r="2.5" fill="#ffd84a"/></svg>
+      <div>
+        <h1>Shift report</h1>
+        <p id="headline" class="muted">New report</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="saved" class="saved" aria-live="polite"></span>
+      <button type="button" class="ghost" id="btnSettings">Site settings</button>
+    </div>
+  </div>
+  <nav class="wrap scroll sections" aria-label="Report sections">
+    <a href="#details">Shift</a><a href="#safety">Safety</a><a href="#production">Production</a><a href="#equipment">Equipment</a><a href="#drill">Drill &amp; blast</a><a href="#handover">Handover</a><a href="#export">Export</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <p class="lede">Fill this in before you knock off. It saves as you type, and the Export button turns it into an Excel workbook ready to send.</p>
+      <div class="hero-actions">
+        <button type="button" id="btnNext" class="primary">Start next shift</button>
+        <button type="button" id="btnSample" class="ghost">Load sample shift</button>
+        <button type="button" id="btnClear" class="ghost danger">Clear report</button>
+      </div>
+      <p class="tiny muted">Start next shift keeps the crew, equipment list and supervisor, and clears loads, delays and notes.</p>
+    </div>
+    <div class="kpis" id="kpis" aria-live="polite"></div>
+  </section>
+
+  <section id="details" class="card">
+    <h2>Shift details</h2>
+    <div class="grid" id="detailsBody"></div>
+  </section>
+
+  <section id="safety" class="card">
+    <h2>Safety</h2>
+    <div class="grid" id="safetyBody"></div>
+    <h3>Incidents, near misses and hazards</h3>
+    <div id="safetyList" class="rows"></div>
+    <button type="button" class="add" data-add="safety">Add safety item</button>
+  </section>
+
+  <section id="production" class="card">
+    <h2>Production</h2>
+    <p class="muted">One line per excavator, material and destination. BCM and tonnes come from the truck factors and material densities in Site settings.</p>
+    <div id="productionList" class="rows"></div>
+    <button type="button" class="add" data-add="production">Add load line</button>
+  </section>
+
+  <section id="equipment" class="card">
+    <h2>Equipment</h2>
+    <p class="muted">Hour meter (SMU) readings for each unit. Availability and utilisation are worked out from the delays below.</p>
+    <div id="equipmentList" class="rows"></div>
+    <button type="button" class="add" data-add="equipment">Add unit</button>
+    <h3>Delays and breakdowns</h3>
+    <p class="muted">Breakdowns and planned maintenance count as down time. Everything else counts as standby.</p>
+    <div id="delayList" class="rows"></div>
+    <button type="button" class="add" data-add="delays">Add delay</button>
+  </section>
+
+  <section id="drill" class="card">
+    <h2>Drill and blast</h2>
+    <div id="drillList" class="rows"></div>
+    <button type="button" class="add" data-add="drill">Add drill rig</button>
+    <h3>Blast</h3>
+    <div class="grid" id="blastBody"></div>
+  </section>
+
+  <section id="handover" class="card">
+    <h2>Handover</h2>
+    <div class="grid" id="handoverBody"></div>
+  </section>
+
+  <section id="export" class="card export">
+    <h2>Export</h2>
+    <div id="checks" class="checks"></div>
+    <div class="hero-actions">
+      <button type="button" id="btnExport" class="primary big">Export to Excel</button>
+      <button type="button" id="btnEmail" class="ghost">Email it</button>
+      <button type="button" id="btnCopy" class="ghost">Copy summary</button>
+    </div>
+    <p id="exportMsg" class="muted" aria-live="polite"></p>
+    <p class="tiny muted">The workbook has a tab for each section, plus two flat data tabs (Data_Production and Data_Equipment) set up as Excel tables, so Power BI can pick them up directly.</p>
+  </section>
+
+  <p class="tiny muted foot">Everything you enter stays in this browser. Nothing is sent anywhere until you export the file and send it yourself. The sample shift and default truck factors are made-up demo data.</p>
+</main>
+
+<div class="bar" id="bar">
+  <div class="wrap bar-row">
+    <div id="barStats" class="bar-stats"></div>
+    <button type="button" class="primary" id="btnExport2">Export</button>
+  </div>
+</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>Site settings</h2>
+    <p class="muted">These stay on this device and carry over to every new report.</p>
+    <div class="grid" id="settingsBody"></div>
+    <h3>Truck factors</h3>
+    <div id="truckList" class="rows"></div>
+    <button type="button" class="add" data-add="trucks">Add truck type</button>
+    <h3>Material densities</h3>
+    <div id="materialList" class="rows"></div>
+    <button type="button" class="add" data-add="materials">Add material</button>
+    <div class="hero-actions end"><button class="primary" value="close">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <p id="confirmText"></p>
+    <div class="hero-actions end">
+      <button value="no" class="ghost">Cancel</button>
+      <button value="yes" class="primary">Yes</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="vendor/exceljs.min.js" defer></script>
+<script src="app.js" defer></script>
+<script src="export.js" defer></script>
+</body>
+</html>
