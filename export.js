@@ -3,7 +3,7 @@
 {
 const S = window.Shift;
 const $ = id => document.getElementById(id);
-const YELLOW = 'FFFFD84A', INK = 'FF101418', GREY = 'FFF4F5F7';
+const HEAD = 'FF1C2340', SEAL = 'FFC0462E', PAPER = 'FFF3E6D8';
 const thin = { style: 'thin', color: { argb: 'FFD9DDE2' } };
 const border = { top: thin, left: thin, bottom: thin, right: thin };
 
@@ -21,8 +21,8 @@ function header(ws, row, labels) {
   const r = ws.getRow(row);
   labels.forEach((l, i) => {
     const c = r.getCell(i + 1);
-    c.value = l; c.font = { bold: true, color: { argb: INK } };
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: YELLOW } };
+    c.value = l; c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEAD } };
     c.border = border; c.alignment = { vertical: 'middle', wrapText: true };
   });
   r.height = 22;
@@ -32,13 +32,13 @@ function body(ws, from, to, cols) {
 }
 function title(ws, text, sub) {
   ws.getCell('A1').value = text;
-  ws.getCell('A1').font = { bold: true, size: 16 };
+  ws.getCell('A1').font = { bold: true, size: 16, color: { argb: HEAD } };
   ws.getCell('A2').value = sub;
   ws.getCell('A2').font = { color: { argb: 'FF4F5A66' } };
 }
 const n = v => (v === '' || v == null || !isFinite(parseFloat(v))) ? null : parseFloat(v);
 const f = (formula, result) => ({ formula, result: Number.isFinite(result) ? result : undefined });
-const totalRow = (ws, row) => { ws.getRow(row).font = { bold: true }; ws.getRow(row).eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: GREY } }; }); };
+const totalRow = (ws, row) => { ws.getRow(row).font = { bold: true }; ws.getRow(row).eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PAPER } }; }); };
 
 async function build() {
   const R = S.report, ST = S.settings, c = S.calc(), d = R.details;
@@ -136,7 +136,7 @@ async function build() {
   wh.getColumn(1).width = 110;
 
   /* ---- Summary (first tab) ---- */
-  const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: YELLOW } } });
+  const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: SEAL } } });
   title(sm, 'Shift production report', sub);
   const info = [['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather]];
   info.forEach(([k, v], i) => { sm.getCell(4 + i, 1).value = k; sm.getCell(4 + i, 1).font = { bold: true }; sm.getCell(4 + i, 2).value = v; });

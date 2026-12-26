@@ -4,7 +4,7 @@
   "description": "End-of-shift production report for open-pit mining supervisors, exported to Excel.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#101418",
-  "theme_color": "#ffd84a",
+  "background_color": "#fbf4ec",
+  "theme_color": "#1c2340",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

@@ -369,28 +369,9 @@ window.ShiftSample = () => {
   return r;
 };
 
-/* ---------- design style picker ---------- */
-const STYLES = [
-  ['hivis', 'Hi-vis', ['#ffffff', '#ffd84a', '#101418'], 'Clean white with safety yellow. The original, for comparison.'],
-  ['japandi', 'Japandi', ['#f6f1ea', '#8a6a4f', '#ede5d9'], 'Warm paper, light wood and soft arches, with an elegant serif for headings.'],
-  ['poster', 'Mid-century poster', ['#f1e8d5', '#a9b79b', '#d9a441'], 'Cream, sage, mustard and a tomato line, with bold poster headings.'],
-  ['sage', 'Sage and clay', ['#f4f1ea', '#6f8460', '#e0a878'], 'Soft, rounded shapes in sage green with clay accents.'],
-  ['sumi', 'Sumi ink', ['#fbf4ec', '#1c2340', '#c0462e'], 'Rice paper, indigo ink and a vermilion seal mark.'],
-];
-const STYLE_KEY = 'shiftReport.style';
-function applyStyle(id) {
-  if (id === 'hivis') delete document.documentElement.dataset.style; else document.documentElement.dataset.style = id;
-  try { localStorage.setItem(STYLE_KEY, id); } catch {}
-  const s = STYLES.find(x => x[0] === id) || STYLES[0];
-  $('picker').innerHTML = '<span>Design style:</span>' + STYLES.map(([k, name, sw]) =>
-    `<button type="button" data-style-pick="${k}" aria-pressed="${k === s[0]}"><i>${sw.map(c => `<b style="background:${c}"></b>`).join('')}</i>${name}</button>`).join('') +
-    `<span class="tiny muted" style="flex-basis:100%">${esc(s[3])}</span>`;
-}
-document.addEventListener('click', e => { const b = e.target.closest('[data-style-pick]'); if (b) applyStyle(b.dataset.stylePick); });
-applyStyle((() => { try { const v = localStorage.getItem(STYLE_KEY); return STYLES.some(x => x[0] === v) ? v : null; } catch { return null; } })() || 'japandi');
-
 /* ---------- boot ---------- */
 const hot = window.claude?.hot;
+try { localStorage.removeItem('shiftReport.style'); } catch {}
 const boot = d => { if (d?.report) { report = Object.assign(blank(), d.report); settings = Object.assign(defaultSettings(), d.settings); } renderAll(); if (report.updated) $('saved').textContent = 'Restored'; };
 hot?.ready ? hot.ready(boot) : boot();
 
