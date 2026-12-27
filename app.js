@@ -44,7 +44,7 @@ const newId = () => {
   return `SR-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}-${rand}`;
 };
 const blank = () => ({
-  v: 2, id: newId(), revision: 0, exportedAt: null,
+  v: 3, id: newId(), revision: 0, exportedAt: null, status: 'draft', config: null, configLocked: false,
   fallback: { production: false, equipment: false, delays: false },
   details: { date: today(), shift: 'Day', pit: '', supervisor: '', crew: '', weather: 'Fine', start: '06:00', end: '18:00' },
   safety: { prestart: false, toolbox: '', items: [] },
@@ -73,18 +73,33 @@ const val = v => has(v) ? parseFloat(v) : null;
 const sumN = a => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) : null; };
 const avgN = a => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 
+/* ---------- the site settings a report was worked out with ---------- */
+// A report follows the device's site setup until it is first exported or reopened from a file.
+// After that it keeps its own copy, so changing a truck factor later can't change an old report.
+const SCHEMA_VERSION = '1.0';   // structure of the export's machine-readable tables
+const CONFIG_KEYS = ['site', 'shiftHours', 'bcmTarget', 'capture', 'trucks', 'materials'];
+const snapConfig = () => ({ ...JSON.parse(JSON.stringify(Object.fromEntries(CONFIG_KEYS.map(k => [k, settings[k]])))), takenAt: new Date().toISOString() });
+const cfg = () => {
+  if (!report.config || !report.configLocked) report.config = snapConfig();
+  const c = report.config;
+  c.capture = Object.assign({ production: 'manual', equipment: 'manual', delays: 'manual' }, c.capture);
+  c.trucks = c.trucks || []; c.materials = c.materials || [];
+  return c;
+};
+const sameConfig = () => { const a = { ...cfg() }, b = snapConfig(); delete a.takenAt; delete b.takenAt; return JSON.stringify(a) === JSON.stringify(b); };
+
 /* ---------- calculations (shared with export.js) ---------- */
 // truck factor: a row for this truck and material wins over the truck's "all materials" row
 const factorFor = (truck, material) => {
-  const rows = settings.trucks.filter(x => x.type === truck);
+  const rows = cfg().trucks.filter(x => x.type === truck);
   const row = rows.find(x => x.material && x.material === material) || rows.find(x => !x.material);
   return row && has(row.bcm) ? parseFloat(row.bcm) : null;
 };
-const matSg = m => val(settings.materials.find(x => x.name === m)?.sg);
+const matSg = m => val(cfg().materials.find(x => x.name === m)?.sg);
 const delayCat = code => DELAY_CODES.find(c => c[0] === code)?.[2] || 'Standby';
 const delayName = code => DELAY_CODES.find(c => c[0] === code)?.[1] || '';
 // effective source of a dataset for this report: manual, fms, fallback (FMS unavailable) or none
-const src = ds => { const m = settings.capture[ds] || 'manual'; return m === 'none' ? 'none' : m === 'fms' ? (report.fallback[ds] ? 'fallback' : 'fms') : 'manual'; };
+const src = ds => { const m = cfg().capture[ds] || 'manual'; return m === 'none' ? 'none' : m === 'fms' ? (report.fallback[ds] ? 'fallback' : 'fms') : 'manual'; };
 const srcLabel = ds => SOURCE_LABEL[ds][src(ds)];
 const entersManually = ds => src(ds) === 'manual' || src(ds) === 'fallback';
 
@@ -96,7 +111,7 @@ const minsFromStart = t => {
 };
 
 function calc() {
-  const H = num(settings.shiftHours) || 12;
+  const H = num(cfg().shiftHours) || 12;
   const ps = src('production'), es = src('equipment'), ds = src('delays');
   const prod = ps === 'none' ? [] : report.production.map(r => {
     if (ps === 'fms') return { ...r, bcmPer: null, bcm: val(r.bcm), sg: matSg(r.material), t: val(r.tonnes) };
@@ -128,7 +143,7 @@ function calc() {
     metres: sumN(drill.map(d => val(d.metres))), holes: sumN(drill.map(d => val(d.holes))),
     safety: report.safety.items.length,
     avail: avgN(equip.map(e => e.avail)), util: avgN(equip.map(e => e.util)),
-    target: num(settings.bcmTarget),
+    target: num(cfg().bcmTarget),
   };
 }
 
@@ -198,7 +213,7 @@ function renderSafety() {
 }
 // the line above each dataset: where its figures come from, an FMS import and a fallback switch
 function modeBar(ds, intro) {
-  const mode = settings.capture[ds] || 'manual', s = src(ds);
+  const mode = cfg().capture[ds] || 'manual', s = src(ds);
   if (mode === 'none') return `<div class="mode"><span class="src">${SOURCE_LABEL[ds].none}</span><p class="skip">This site records ${DATASETS[ds].toLowerCase()} in another system, so it isn't entered here. Change it in Site setup if that's wrong.</p></div>`;
   const est = ds === 'production' && s !== 'fms';
   let html = `<div class="mode"><span class="src${est ? ' est' : ''}">${esc(srcLabel(ds))}</span>`;
@@ -221,12 +236,12 @@ function renderProduction() {
   const digger = (r, i) => units.length ? select('Excavator', `production.${i}.digger`, r.digger, units, 'Pick a unit') : field('Excavator', `production.${i}.digger`, r.digger, 'text', 'placeholder="e.g. EX01"');
   const rows = report.production.map((r, i) => `<div class="row">
       ${digger(r, i)}
-      ${select('Material', `production.${i}.material`, r.material, settings.materials.map(m => m.name), 'Pick')}
+      ${select('Material', `production.${i}.material`, r.material, cfg().materials.map(m => m.name), 'Pick')}
       ${field('Source (block)', `production.${i}.source`, r.source)}
       ${field('Destination', `production.${i}.dest`, r.dest, 'text', 'list="destList"')}
       ${ps === 'fms'
         ? field('Loads (optional)', `production.${i}.loads`, r.loads, 'number', 'min="0"') + field('BCM (reported)', `production.${i}.bcm`, r.bcm, 'number', 'min="0"') + field('Tonnes (reported)', `production.${i}.tonnes`, r.tonnes, 'number', 'min="0"')
-        : select('Truck type', `production.${i}.truck`, r.truck, [...new Set(settings.trucks.map(t => t.type).filter(Boolean))], 'Pick') + field('Loads', `production.${i}.loads`, r.loads, 'number', 'min="0"') + out('Est. BCM', `p${i}bcm`) + out('Est. tonnes', `p${i}t`)}
+        : select('Truck type', `production.${i}.truck`, r.truck, [...new Set(cfg().trucks.map(t => t.type).filter(Boolean))], 'Pick') + field('Loads', `production.${i}.loads`, r.loads, 'number', 'min="0"') + out('Est. BCM', `p${i}bcm`) + out('Est. tonnes', `p${i}t`)}
       ${del('production', i)}</div>`).join('');
   $('productionList').innerHTML = (rows || empty(ps === 'fms' ? 'No FMS figures yet. Import the FMS export or add lines.' : 'No loads yet. Add a line for each excavator and material.')) +
     `<datalist id="destList">${opts(['ROM pad', 'Crusher', 'Waste dump', 'Low grade stockpile', 'Topsoil stockpile'])}</datalist>` +
@@ -334,7 +349,7 @@ function setupKpis() {
 }
 // hide what this site doesn't capture, so supervisors only see what they fill in
 function applyCapture() {
-  const cap = settings.capture, noProd = cap.production === 'none', noEq = cap.equipment === 'none', noDl = cap.delays === 'none';
+  const cap = cfg().capture, noProd = cap.production === 'none', noEq = cap.equipment === 'none', noDl = cap.delays === 'none';
   $('production').hidden = noProd;
   $('equipment').hidden = noEq && noDl;
   ['equipMode', 'equipmentList'].forEach(id => { $(id).hidden = noEq; });
@@ -380,13 +395,18 @@ function update() {
   $('barStats').innerHTML = (none ? '' : `<span>${est ? 'Est. BCM' : 'BCM'} <b>${fmtN(c.bcm)}</b></span><span>Loads <b>${fmtN(c.loads)}</b></span><span>Tonnes <b>${fmtN(c.tonnes)}</b></span>`) + `<span>Metres <b>${fmtN(c.metres)}</b></span>`;
   // status: saved, still to fill in, figures that don't add up, ready
   const todo = missing(c).length, errs = issues.list.length;
+  $('btnFinal').disabled = !!(todo || errs);
+  $('btnFinal').title = todo || errs ? 'Clear the checks above to mark it final' : '';
+  const showCfg = report.configLocked && !sameConfig();
+  $('configNote').hidden = !showCfg;
+  if (showCfg) $('configText').textContent = `Its truck factors, densities, capture modes and target are the ones saved ${report.config.takenAt ? 'on ' + new Date(report.config.takenAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'with the report'}, which differ from this device's site setup. That keeps old figures from changing.`;
   $('barStatus').innerHTML = `<span class="status ${saveState}">${saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saving' : 'Saving…'}</span>` +
     (errs ? `<span class="status error">${errs} ${errs === 1 ? 'error' : 'errors'}</span>` : '') +
     (todo ? `<span class="status incomplete">${todo} to fill in</span>` : '') +
     (!errs && !todo ? '<span class="status ready">Ready to export</span>' : '');
   const d = report.details;
   $('headline').textContent = [settings.site, d.pit, d.date && new Date(d.date + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }), d.shift && d.shift + ' shift'].filter(Boolean).join(' · ') || 'New report';
-  $('reportId').innerHTML = `Report <b>${esc(report.id)}</b> · ${report.revision ? `revision ${report.revision}, last exported ${new Date(report.exportedAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. The next export is revision ${report.revision + 1}.` : 'not exported yet. The first export is revision 1.'}`;
+  $('reportId').innerHTML = `Report <b>${esc(report.id)}</b> · <span class="status ${report.status === 'final' ? 'ready' : 'incomplete'}">${report.status === 'final' ? 'Final' : 'Draft'}</span> · ${report.revision ? `revision ${report.revision}, last exported ${new Date(report.exportedAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. The next export is revision ${report.revision + 1}.` : 'not exported yet. The first export is revision 1.'}`;
   renderChecks(c, issues);
 }
 
@@ -444,6 +464,7 @@ function renderChecks(c, issues) {
 /* ---------- state edits ---------- */
 function setPath(path, value) {
   const isSet = path.startsWith('@settings.');
+  if (!isSet && report.status === 'final') report.status = 'draft';
   const parts = (isSet ? path.slice(10) : path).split('.');
   let o = isSet ? settings : report;
   for (let i = 0; i < parts.length - 1; i++) o = o[parts[i]];
@@ -494,7 +515,7 @@ document.addEventListener('change', e => {
 
 const ROW = {
   'safety': () => ({ type: 'Hazard', time: '', desc: '', action: '', reported: '' }),
-  'production': () => ({ digger: '', material: '', source: '', dest: '', truck: settings.trucks[0]?.type || '', loads: '', bcm: '', tonnes: '' }),
+  'production': () => ({ digger: '', material: '', source: '', dest: '', truck: cfg().trucks[0]?.type || '', loads: '', bcm: '', tonnes: '' }),
   'equipment': () => ({ unit: '', type: 'Truck', operator: '', smuStart: '', smuEnd: '', opHrs: '', downHrs: '', standbyHrs: '' }),
   'delays': () => ({ unit: '', code: 'BD', start: '', minutes: '', comment: '' }),
   'drill': () => ({ rig: '', pattern: '', holes: '', metres: '', hours: '' }),
@@ -640,36 +661,93 @@ const COLS = {
   equipment: { unit: /^(unit|equipment|equipment id|machine|asset)$/, type: /^(type|class|equipment type)$/, operator: /^(operator|operator name)$/, opHrs: /^(operating|operating hrs|operating hours|op hrs|run hours|working hours)$/, downHrs: /^(down|down hrs|down hours|downtime|breakdown hours)$/, standbyHrs: /^(standby|standby hrs|standby hours|idle|idle hours)$/ },
   delays: { unit: /^(unit|equipment|equipment id|machine|asset)$/, code: /^(code|delay code|reason code)$/, start: /^(start|start time|time)$/, minutes: /^(minutes|duration|duration min|duration mins|mins)$/, hours: /^(hours|duration hrs|duration hours)$/, comment: /^(comment|comments|notes|description|reason)$/ },
 };
+const CONTEXT = { date: /^(date|shift date|report date)$/, shift: /^(shift|shift name|crew shift)$/, site: /^(site|mine|site name)$/ };
+const NUMERIC = ['loads', 'bcm', 'tonnes', 'opHrs', 'downHrs', 'standbyHrs', 'minutes', 'hours'];
+const REQUIRED = { production: [['digger'], ['bcm', 'tonnes']], equipment: [['unit'], ['opHrs']], delays: [['unit'], ['minutes', 'hours']] };
+const FIELD_NAME = { digger: 'Excavator', material: 'Material', source: 'Source', dest: 'Destination', loads: 'Loads', bcm: 'BCM', tonnes: 'Tonnes', unit: 'Unit', type: 'Type', operator: 'Operator', opHrs: 'Operating hrs', downHrs: 'Down hrs', standbyHrs: 'Standby hrs', code: 'Delay code', start: 'Start', minutes: 'Minutes', hours: 'Hours', comment: 'Comment', date: 'Date', shift: 'Shift', site: 'Site' };
+// dates in an FMS file: 2026-12-27, 27/12/2026 or 27-12-26
+const isoDate = v => {
+  v = String(v || '').trim(); let m;
+  if ((m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  if ((m = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/))) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return null;
+};
+const shiftOf = v => { const t = String(v || '').trim().toLowerCase(); return /^(d|day|ds|day shift|days)$/.test(t) ? 'Day' : /^(n|night|ns|night shift|nights)$/.test(t) ? 'Night' : null; };
+// Checks an FMS export before anything goes into the report. Pure, so the tests can call it directly.
+function checkImport(ds, text, ctx = { date: report.details.date, shift: report.details.shift, site: cfg().site, fleet: settings.fleet.map(f => f.unit).filter(Boolean) }) {
+  const rows = parseCsv(text), out = { ds, map: {}, problems: [], warnings: [], items: [], skipped: [], total: Math.max(rows.length - 1, 0) };
+  if (rows.length < 2) { out.problems.push('The file has no rows under the heading row.'); return out; }
+  const head = rows[0].map(h => h.toLowerCase().replace(/[()]/g, '').replace(/\s+/g, ' ').trim());
+  const fields = { ...COLS[ds], ...CONTEXT };
+  for (const [k, re] of Object.entries(fields)) {
+    const hits = head.map((h, j) => re.test(h) ? j : -1).filter(j => j >= 0);
+    if (hits.length > 1) out.problems.push(`Two columns could be ${FIELD_NAME[k] || k}: ${hits.map(j => rows[0][j]).join(' and ')}. Rename one in the file.`);
+    if (hits.length) out.map[k] = hits[0];
+  }
+  for (const group of REQUIRED[ds]) if (!group.some(k => out.map[k] != null)) out.problems.push(`No ${group.map(k => FIELD_NAME[k]).join(' or ')} column was found.`);
+  out.unmapped = rows[0].filter((h, j) => !Object.values(out.map).includes(j) && h);
+  if (out.map.date == null && out.map.shift == null) out.warnings.push("The file has no date or shift column, so it can't be checked against this shift. Only import it if you know it's this shift's data.");
+  if (out.problems.length) return out;
+  const fleet = new Map((ctx.fleet || []).map(u => [u.trim().toUpperCase(), u]));
+  const get = (r, k) => out.map[k] != null ? (r[out.map[k]] || '').trim() : '';
+  rows.slice(1).forEach((r, idx) => {
+    const line = idx + 2, why = [];
+    if (out.map.date != null) { const dt = isoDate(get(r, 'date')); if (!dt) why.push(`date "${get(r, 'date')}" isn't a date`); else if (ctx.date && dt !== ctx.date) why.push(`date ${dt} isn't this shift's date (${ctx.date})`); }
+    if (out.map.shift != null) { const sh = shiftOf(get(r, 'shift')); if (!sh) why.push(`shift "${get(r, 'shift')}" isn't day or night`); else if (ctx.shift && sh !== ctx.shift) why.push(`${sh.toLowerCase()} shift, not ${ctx.shift.toLowerCase()} shift`); }
+    if (out.map.site != null && ctx.site && get(r, 'site') && get(r, 'site').toLowerCase() !== String(ctx.site).toLowerCase()) why.push(`site "${get(r, 'site')}" isn't ${ctx.site}`);
+    for (const k of NUMERIC) { const v = get(r, k); if (v !== '' && !(isFinite(Number(v)) && Number(v) >= 0)) why.push(`${FIELD_NAME[k]} "${v}" isn't a number of 0 or more`); }
+    const idField = ds === 'production' ? 'digger' : 'unit';
+    let unit = get(r, idField);
+    if (!unit) why.push(`no ${FIELD_NAME[idField].toLowerCase()}`);
+    else if (fleet.size) { const known = fleet.get(unit.toUpperCase()); if (!known) why.push(`${unit} isn't in this site's fleet`); else unit = known; }
+    if (why.length) { out.skipped.push({ line, why }); return; }
+    if (ds === 'production') out.items.push({ ...ROW.production(), truck: '', digger: unit, material: get(r, 'material'), source: get(r, 'source'), dest: get(r, 'dest'), loads: get(r, 'loads'), bcm: get(r, 'bcm'), tonnes: get(r, 'tonnes') });
+    else if (ds === 'equipment') out.items.push({ ...ROW.equipment(), unit, type: EQUIP_TYPES.find(t => t.toLowerCase() === get(r, 'type').toLowerCase()) || settings.fleet.find(f => f.unit === unit)?.type || (get(r, 'type') ? 'Other' : 'Truck'), operator: get(r, 'operator'), opHrs: get(r, 'opHrs'), downHrs: get(r, 'downHrs'), standbyHrs: get(r, 'standbyHrs') });
+    else {
+      const mins = get(r, 'minutes') || (get(r, 'hours') !== '' ? String(Math.round(Number(get(r, 'hours')) * 60)) : '');
+      const code = get(r, 'code').toUpperCase(), known = DELAY_CODES.some(c => c[0] === code);
+      out.items.push({ unit, code: known ? code : 'OT', start: get(r, 'start').slice(0, 5), minutes: mins, comment: [known ? '' : get(r, 'code'), get(r, 'comment')].filter(Boolean).join(' · ') });
+    }
+  });
+  return out;
+}
+function importPreview(res) {
+  const ds = res.ds, list = Object.entries(res.map).sort((a, b) => a[1] - b[1]);
+  const cols = ds === 'production' ? ['digger', 'material', 'loads', 'bcm', 'tonnes'] : ds === 'equipment' ? ['unit', 'type', 'opHrs', 'downHrs', 'standbyHrs'] : ['unit', 'code', 'start', 'minutes', 'comment'];
+  return (res.problems.length ? `<div class="checks">${res.problems.map(t => `<div class="err">${esc(t)}</div>`).join('')}</div><p class="muted">Nothing will be imported. Fix the file and try again.</p>` : `
+    <p><b>${res.items.length} of ${res.total} rows</b> are ready for ${esc(report.details.shift.toLowerCase())} shift on ${esc(report.details.date)}${res.skipped.length ? `, and ${res.skipped.length} will be skipped` : ''}.</p>
+    ${res.warnings.map(t => `<div class="checks"><div class="todo">${esc(t)}</div></div>`).join('')}
+    ${res.skipped.length ? `<h3>Skipped</h3><div class="checks">${res.skipped.slice(0, 8).map(x => `<div class="err">Row ${x.line}: ${esc(x.why.join('; '))}</div>`).join('')}${res.skipped.length > 8 ? `<div class="tiny muted">and ${res.skipped.length - 8} more</div>` : ''}</div>` : ''}
+    ${res.items.length ? `<h3>First rows</h3><div class="scroll"><table class="preview"><tr>${cols.map(k => `<th>${FIELD_NAME[k]}</th>`).join('')}</tr>${res.items.slice(0, 5).map(it => `<tr>${cols.map(k => `<td>${esc(it[k])}</td>`).join('')}</tr>`).join('')}</table></div>` : ''}`) +
+    `<h3>How the columns were read</h3><p class="tiny">${list.map(([k, j]) => `${esc(FIELD_NAME[k] || k)} ← column ${j + 1}`).join(' · ')}${res.unmapped?.length ? `<br>Not used: ${res.unmapped.map(esc).join(', ')}` : ''}</p>`;
+}
 document.addEventListener('change', async e => {
   const ds = e.target.dataset?.import; if (!ds) return;
   const file = e.target.files?.[0]; e.target.value = '';
   if (!file) return;
   const say = t => { const el = $(`msg-${ds}`); if (el) el.textContent = t; };
-  try {
-    const rows = parseCsv(await file.text());
-    if (rows.length < 2) throw new Error('it has no rows under the headings');
-    const head = rows[0].map(h => h.toLowerCase().replace(/[()]/g, '').replace(/\s+/g, ' ').trim());
-    const map = {}; Object.entries(COLS[ds]).forEach(([k, re]) => { const j = head.findIndex(h => re.test(h)); if (j >= 0) map[k] = j; });
-    const need = { production: ['digger'], equipment: ['unit'], delays: ['unit'] }[ds];
-    if (need.some(k => map[k] == null)) throw new Error(`no ${need.join(' or ')} column was found`);
-    const get = (r, k) => map[k] != null ? (r[map[k]] || '') : '';
-    let items = rows.slice(1).map(r => {
-      if (ds === 'production') return { ...ROW.production(), truck: '', digger: get(r, 'digger'), material: get(r, 'material'), source: get(r, 'source'), dest: get(r, 'dest'), loads: get(r, 'loads'), bcm: get(r, 'bcm'), tonnes: get(r, 'tonnes') };
-      if (ds === 'equipment') return { ...ROW.equipment(), unit: get(r, 'unit'), type: EQUIP_TYPES.find(t => t.toLowerCase() === get(r, 'type').toLowerCase()) || (get(r, 'type') ? 'Other' : 'Truck'), operator: get(r, 'operator'), opHrs: get(r, 'opHrs'), downHrs: get(r, 'downHrs'), standbyHrs: get(r, 'standbyHrs') };
-      const mins = get(r, 'minutes') || (has(get(r, 'hours')) ? String(Math.round(parseFloat(get(r, 'hours')) * 60)) : '');
-      const code = get(r, 'code').toUpperCase();
-      return { unit: get(r, 'unit'), code: DELAY_CODES.some(c => c[0] === code) ? code : 'OT', start: get(r, 'start').slice(0, 5), minutes: mins, comment: [DELAY_CODES.some(c => c[0] === code) ? '' : get(r, 'code'), get(r, 'comment')].filter(Boolean).join(' · ') };
-    }).filter(x => ds === 'production' ? x.digger : x.unit);
-    const list = ds === 'equipment' ? 'equipment' : ds;
-    if (report[list].length && !await ask(`Replace the ${report[list].length} ${DATASETS[ds].toLowerCase()} lines on screen with the ${items.length} from this file?`)) return;
-    report[list] = items;
-    renderAll(); save();
-    say(`Imported ${items.length} ${DATASETS[ds].toLowerCase()} lines from the FMS export. They're marked as reported by FMS.`);
-  } catch (err) { say(`That file couldn't be imported (${err.message || err}). It needs a heading row, for example ${ { production: 'Excavator, Material, Loads, BCM, Tonnes', equipment: 'Unit, Type, Operating hrs, Down hrs, Standby hrs', delays: 'Unit, Code, Start, Minutes, Comment' }[ds] }.`); }
+  let res;
+  try { res = checkImport(ds, await file.text()); } catch (err) { say(`That file couldn't be read (${err.message || err}).`); return; }
+  const dlg = $('importDlg');
+  $('importTitle').textContent = `Check the ${DATASETS[ds].toLowerCase()} import`;
+  $('importBody').innerHTML = importPreview(res);
+  const go = $('importGo'), list = ds === 'equipment' ? 'equipment' : ds;
+  go.hidden = !!res.problems.length || !res.items.length;
+  go.textContent = report[list].length ? `Replace ${report[list].length} lines with ${res.items.length}` : `Import ${res.items.length} rows`;
+  const yes = await new Promise(r => { dlg.onclose = () => r(dlg.returnValue === 'yes'); dlg.returnValue = ''; dlg.showModal(); });
+  if (!yes || res.problems.length || !res.items.length) { say(res.problems.length ? "That file wasn't imported. The preview lists what to fix." : 'Import cancelled. Nothing changed.'); return; }
+  report[list] = res.items;
+  if (report.status === 'final') report.status = 'draft';
+  renderAll(); save();
+  say(`Imported ${res.items.length} ${DATASETS[ds].toLowerCase()} lines from the FMS export${res.skipped.length ? `, skipped ${res.skipped.length}` : ''}. They're marked as reported by FMS.`);
 });
+$('btnUseCurrent').onclick = async () => {
+  if (!await ask("Work this report out again with the device's current site setup? Truck factors, densities, capture modes and the target change to today's, so its figures may change. The next export records the new settings.")) return;
+  report.config = snapConfig(); renderAll(); save();
+};
 
 /* expose for export.js */
-window.Shift = { get report() { return report; }, get settings() { return settings; }, defaultSettings, calc, validate, src, srcLabel, SOURCE_LABEL, DATASETS, val, save: () => save(), refresh: () => update(), problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
+window.Shift = { get report() { return report; }, get settings() { return settings; }, defaultSettings, calc, validate, missing, cfg, snapConfig, checkImport, parseCsv, SCHEMA_VERSION, src, srcLabel, SOURCE_LABEL, DATASETS, val, save: () => save(), refresh: () => update(), problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
 
 /* ---------- sample shift (synthetic) ---------- */
 window.ShiftSample = () => {
@@ -742,6 +820,10 @@ $('reportUpload').addEventListener('change', async e => {
     report = Object.assign(blank(), saved.report);
     if (saved.settings && !hasSetup()) settings = Object.assign(defaultSettings(), saved.settings);
     report.fallback = Object.assign({ production: false, equipment: false, delays: false }, report.fallback);
+    // keep the settings the report was made with: its own copy, or the site setup saved in the file
+    if (!report.config && saved.settings) report.config = JSON.parse(JSON.stringify(Object.fromEntries(CONFIG_KEYS.map(k => [k, saved.settings[k]]))));
+    report.configLocked = !!report.config;
+    if (!report.status) report.status = 'draft';
     settings.capture = Object.assign({ production: 'manual', equipment: 'manual', delays: 'manual' }, settings.capture);
     $('resumeBanner').hidden = true;
     renderAll(); save();

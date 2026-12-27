@@ -1,0 +1,12 @@
+{
+  "name": "shift-report",
+  "private": true,
+  "description": "End-of-shift production report for open-pit mining supervisors. Static site, no build step.",
+  "scripts": {
+    "test": "node --test --test-reporter=spec tests/*.test.cjs"
+  },
+  "devDependencies": {
+    "exceljs": "4.4.0",
+    "jsdom": "^24.1.3"
+  }
+}

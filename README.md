@@ -27,6 +27,8 @@ Each site picks, in Site setup, how production, equipment hours and delays are c
 - **FMS:** type in, or import as CSV, the totals the fleet management system reports.
 - **Not captured:** the section is skipped and its figures are left out, not shown as zero.
 
+**FMS import** reads a CSV export and shows a preview before anything changes. Rows for another date, shift or site are skipped, as are numbers that aren't numbers of 0 or more and units that aren't in the site's fleet. A file with missing or doubled columns isn't imported at all. A file with no date or shift column gets a warning.
+
 If the FMS is down on a shift, the supervisor ticks **FMS unavailable** and enters figures by hand. Every screen, sheet and data row names its source (Estimated from truck factors, Reported by FMS, Estimated from truck factors (FMS unavailable), Not captured), so estimated, reported and missing figures can't be mixed up.
 
 Truck factors can be set per truck type and per material. A factor with a material wins over the truck's general factor.
@@ -35,6 +37,14 @@ Truck factors can be set per truck type and per material. A factor with a materi
 
 A missing reading stays blank all the way through to Excel: no 0 loads, no 100% availability for a unit nothing was recorded for. The report flags, without changing the numbers: duplicate unit IDs, SMU end below start, operating hours over the hours a unit was available, down time over the shift, hours adding up to more than the shift, overlapping delays on the same unit, delays for units not on the list, and load lines with no truck factor or density.
 
+## Settings stay with the report
+
+A report follows the device's site setup until it is first exported. From then on it keeps its own copy of the truck factors, densities, capture modes and target, and that copy travels inside the exported file. Reopening an old report on any device gives the same figures, even if the site's truck factors have changed since. **Use current site setup** applies today's settings, but only when someone chooses it.
+
+## Draft and final
+
+**Export draft** works at any time and is for backups. **Mark final and export** only works when every check passes. Changing a final report makes it a draft again, and the next export is a new revision.
+
 ## The Excel export
 
 Each report has an ID like `SR-20261227-0602-K7Q`. Every export bumps the revision, so the file is named like `Shift Report - 2026-12-26 - Day Shift - Pit 3 - Site - rev 1.xlsx`, with tabs:
@@ -42,7 +52,8 @@ Each report has an ID like `SR-20261227-0602-K7Q`. Every export bumps the revisi
 - **Crew:** who was on shift and who was away.
 - **Summary:** report ID, revision, export time, the source of each dataset, and the key numbers against target. Numbers are formulas linked to the other tabs. Any checks still open are listed.
 - **Safety, Production, Equipment, Delays, Drill & Blast, Handover:** one tab per section, with totals as live formulas. Equipment availability and utilisation use `SUMIFS` over the Delays tab, so editing a delay updates them.
-- **Data_Production and Data_Equipment:** flat Excel tables, one row per line, with report ID, revision, export time, date, shift, site, pit and data source on every row. They're a locked snapshot of that revision (sheet protection, sorting and filtering still allowed), so they can't drift from the formula tabs. To correct a report, change it in the app (or open the exported file there) and export the next revision. Point Power BI at a folder of these files, append them, and keep the highest revision per ReportID.
+- **ReportMetadata:** one machine-readable row per export: schema version, report ID, revision, Draft or Final, validation result, error and missing counts, site, pit, date, shift, capture modes, data sources and the time its settings were taken.
+- **Data_Production and Data_Equipment:** flat Excel tables, one row per line, with report ID, revision, export time, date, shift, site, pit and data source on every row. They're a locked snapshot of that revision (sheet protection, sorting and filtering still allowed), so they can't drift from the formula tabs. To correct a report, change it in the app (or open the exported file there) and export the next revision. The three tables and their columns are the same in every export. When a section isn't captured or has no lines, its table holds one NoData row, so the shape never changes. Point Power BI at a folder of these files, keep Status = Final, keep the highest revision per ReportID, and drop NoData rows.
 
 ## Site setup
 
@@ -77,6 +88,15 @@ Plain HTML, CSS and JavaScript with no build step. Excel files are generated in 
 ## Demo data
 
 The **Load sample shift** button fills in a made-up day shift at a fictional site (Iron Wattle). The default truck factors and densities are typical round numbers, not from any real operation. Change them in Site settings to match your site.
+
+## Tests
+
+```
+npm install
+npm test
+```
+
+The tests load the real page and scripts in jsdom and drive them like a supervisor would. They cover importing the wrong shift (other dates, shifts and sites, bad numbers, unknown units, missing columns), switching capture modes, reopening an old report after the site's truck factors change, exporting a revised report without duplicating records downstream, and draft versus final. GitHub Actions runs them on every push.
 
 ## Run it locally
 

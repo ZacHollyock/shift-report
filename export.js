@@ -12,8 +12,8 @@ let dl = null;
 window.claude?.use?.('downloads').then(d => { dl = d; }).catch(() => {});
 
 const fileName = () => {
-  const R = S.report, r = R.details, site = S.settings.site;
-  const parts = ['Shift Report', r.date || 'undated', `${r.shift || ''} Shift`.trim(), r.pit, site, `rev ${R.revision}`].filter(Boolean);
+  const R = S.report, r = R.details, site = S.cfg().site;
+  const parts = ['Shift Report', r.date || 'undated', `${r.shift || ''} Shift`.trim(), r.pit, site, `rev ${R.revision}`, R.status === 'final' ? 'FINAL' : 'DRAFT'].filter(Boolean);
   return parts.join(' - ').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ') + '.xlsx';
 };
 
@@ -49,7 +49,7 @@ const r2 = v => ok(v) ? Math.round(v * 100) / 100 : null;
 const r4 = v => ok(v) ? Math.round(v * 10000) / 10000 : null;
 
 async function build() {
-  const R = S.report, ST = S.settings, c = S.calc(), d = R.details, issues = S.validate(c);
+  const R = S.report, ST = S.cfg(), c = S.calc(), d = R.details, issues = S.validate(c);
   const label = ds => S.srcLabel(ds);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Shift report'; wb.created = new Date();
@@ -185,10 +185,10 @@ async function build() {
   /* ---- Summary (first tab) ---- */
   const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: 'FFC8901F' } } });
   title(sm, 'Shift production report', sub);
-  const info = [['Report ID', R.id], ['Revision', R.revision], ['Exported', new Date(R.exportedAt)], ['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather],
+  const info = [['Report ID', R.id], ['Revision', R.revision], ['Status', R.status === 'final' ? 'Final' : 'Draft, not for the data pipeline'], ['Exported', new Date(R.exportedAt)], ['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather],
     ['Production source', label('production')], ['Equipment hours source', label('equipment')], ['Delays source', label('delays')]];
   info.forEach(([k, v], i) => { sm.getCell(4 + i, 1).value = k; sm.getCell(4 + i, 1).font = { bold: true }; sm.getCell(4 + i, 2).value = v; sm.getCell(4 + i, 2).alignment = { horizontal: 'left' }; });
-  sm.getCell('B6').numFmt = 'ddd d mmm yyyy h:mm am/pm'; sm.getCell('B9').numFmt = 'ddd d mmm yyyy';
+  sm.getCell('B7').numFmt = 'ddd d mmm yyyy h:mm am/pm'; sm.getCell('B10').numFmt = 'ddd d mmm yyyy';
   const k0 = 4 + info.length + 1;
   header(sm, k0, ['Measure', 'Actual', 'Target', 'Variance']);
   const tgt = S.num(ST.bcmTarget) || null;
@@ -223,34 +223,54 @@ async function build() {
   }
   [26, 30, 14, 14].forEach((w, i) => sm.getColumn(i + 1).width = w);
 
-  /* ---- Flat data tabs for Power BI: a locked snapshot of this revision ---- */
-  const snap = `Snapshot of ${R.id} revision ${R.revision}, exported ${new Date(R.exportedAt).toLocaleString('en-AU')}. Locked so it can't drift from the app: change the report in the app and export a new revision.`;
-  const base = [R.id, R.revision, new Date(R.exportedAt), d.date ? new Date(d.date + 'T00:00') : null, d.shift, ST.site, d.pit, d.supervisor];
-  const baseCols = ['ReportID', 'Revision', 'ExportedAt', 'Date', 'Shift', 'Site', 'Pit', 'Supervisor'].map(name => ({ name, filterButton: true }));
-  async function dataSheet(name, table, cols, rows, emptyText) {
+  /* ---- Machine-readable tabs for Power BI: a locked snapshot of this revision ----
+     The same three tables, with the same columns, are in every export whatever the site captures. */
+  const final = R.status === 'final', todo = S.missing(c), valid = !todo.length && !issues.list.length;
+  const snap = `Snapshot of ${R.id} revision ${R.revision} (${final ? 'final' : 'draft'}), exported ${new Date(R.exportedAt).toLocaleString('en-AU')}. Locked so it can't drift from the app: change the report in the app and export a new revision. Load only Final rows, and only the highest revision of each ReportID.`;
+  const base = [R.id, R.revision, final ? 'Final' : 'Draft', new Date(R.exportedAt), d.date ? new Date(d.date + 'T00:00') : null, d.shift, ST.site, d.pit, d.supervisor];
+  const baseCols = ['ReportID', 'Revision', 'Status', 'ExportedAt', 'Date', 'Shift', 'Site', 'Pit', 'Supervisor'];
+  async function dataSheet(name, table, cols, rows) {
     const w = wb.addWorksheet(name);
-    if (rows.length) w.addTable({ name: table, ref: 'A1', style: { theme: 'TableStyleMedium15', showRowStripes: true }, columns: [...baseCols, ...cols.map(c2 => ({ name: c2, filterButton: true }))], rows });
-    else { w.getRow(1).values = [...baseCols.map(x => x.name), ...cols]; w.getRow(1).font = { bold: true }; skipNote(w, 'A2', emptyText); }
+    w.addTable({ name: table, ref: 'A1', style: { theme: 'TableStyleMedium2', showRowStripes: true }, columns: [...baseCols, ...cols].map(c2 => ({ name: c2, filterButton: true })), rows });
     const noteCol = baseCols.length + cols.length + 2;
-    w.getCell(1, noteCol).value = snap; w.getCell(1, noteCol).font = { italic: true, color: { argb: 'FF4F5A66' } };
-    w.getColumn(3).numFmt = 'yyyy-mm-dd hh:mm'; w.getColumn(4).numFmt = 'yyyy-mm-dd';
+    w.getCell(1, noteCol).value = snap; w.getCell(1, noteCol).font = { italic: true, color: { argb: 'FF5B5F67' } };
+    w.getColumn(4).numFmt = 'yyyy-mm-dd hh:mm'; w.getColumn(5).numFmt = 'yyyy-mm-dd';
     w.columns.forEach(col => { col.width = 14; }); w.getColumn(1).width = 26;
     await w.protect('', { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: true });
   }
-  const basis = c.ps === 'fms' ? 'Reported' : c.ps === 'none' ? '' : 'Estimated';
-  await dataSheet('Data_Production', 'ProductionData', ['Excavator', 'Material', 'FromBlock', 'Destination', 'TruckType', 'Loads', 'BCM', 'Tonnes', 'Basis', 'DataSource'],
-    c.ps === 'none' ? [] : c.prod.map(p => [...base, p.digger, p.material, p.source, p.dest, c.ps === 'fms' ? null : p.truck, n(p.loads), ok(p.bcm) ? Math.round(p.bcm) : null, ok(p.t) ? Math.round(p.t) : null, basis, label('production')]),
-    c.ps === 'none' ? 'Production not captured in this report.' : 'No production lines in this report.');
-  await dataSheet('Data_Equipment', 'EquipmentData', ['Unit', 'Type', 'OperatingHrs', 'DownHrs', 'StandbyHrs', 'Availability', 'Utilisation', 'HoursSource', 'DelaysSource', 'Flagged'],
-    c.es === 'none' ? [] : c.equip.map((e, i) => [...base, e.unit, e.type, r2(e.op), r2(e.down), r2(e.standby), r4(e.avail), r4(e.util), label('equipment'), label('delays'), issues.units.has(i) || issues.dupes.has(i) ? 'Yes' : 'No']),
-    c.es === 'none' ? 'Equipment hours not captured in this report.' : 'No equipment in this report.');
+  // a report with no lines still gets one NoData row, so every export has the same shape
+  const basis = c.ps === 'fms' ? 'Reported' : c.ps === 'none' ? null : 'Estimated';
+  const pCols = ['RowType', 'LineNo', 'Excavator', 'Material', 'FromBlock', 'Destination', 'TruckType', 'Loads', 'BCM', 'Tonnes', 'Basis', 'DataSource', 'Note'];
+  const pRows = c.ps !== 'none' && c.prod.length ? c.prod.map((p, i) => [...base, 'Line', i + 1, p.digger, p.material, p.source, p.dest, c.ps === 'fms' ? null : p.truck, n(p.loads), ok(p.bcm) ? Math.round(p.bcm) : null, ok(p.t) ? Math.round(p.t) : null, basis, label('production'), null])
+    : [[...base, 'NoData', null, null, null, null, null, null, null, null, null, null, label('production'), c.ps === 'none' ? 'Production not captured in this report' : 'No production lines']];
+  await dataSheet('Data_Production', 'ProductionData', pCols, pRows);
+  const eCols = ['RowType', 'LineNo', 'Unit', 'Type', 'OperatingHrs', 'DownHrs', 'StandbyHrs', 'Availability', 'Utilisation', 'Flagged', 'HoursSource', 'DelaysSource', 'Note'];
+  const eRows = c.es !== 'none' && c.equip.length ? c.equip.map((e, i) => [...base, 'Line', i + 1, e.unit, e.type, r2(e.op), r2(e.down), r2(e.standby), r4(e.avail), r4(e.util), issues.units.has(i) || issues.dupes.has(i) ? 'Yes' : 'No', label('equipment'), label('delays'), null])
+    : [[...base, 'NoData', null, null, null, null, null, null, null, null, null, label('equipment'), label('delays'), c.es === 'none' ? 'Equipment hours not captured in this report' : 'No equipment']];
+  await dataSheet('Data_Equipment', 'EquipmentData', eCols, eRows);
+
+  // one row describing the export itself
+  const cap = ST.capture;
+  const meta = [['SchemaVersion', S.SCHEMA_VERSION], ['ReportID', R.id], ['Revision', R.revision], ['Status', final ? 'Final' : 'Draft'],
+    ['ValidationStatus', valid ? 'Passed' : 'Failed'], ['ErrorCount', issues.list.length], ['MissingCount', todo.length],
+    ['ExportedAt', new Date(R.exportedAt)], ['Site', ST.site || null], ['Pit', d.pit || null], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift || null], ['Supervisor', d.supervisor || null],
+    ['ProductionCapture', cap.production], ['EquipmentCapture', cap.equipment], ['DelaysCapture', cap.delays],
+    ['ProductionSource', label('production')], ['EquipmentSource', label('equipment')], ['DelaysSource', label('delays')],
+    ['ShiftHours', c.H], ['ProductionLines', c.ps === 'none' ? 0 : c.prod.length], ['EquipmentLines', c.es === 'none' ? 0 : c.equip.length],
+    ['SettingsTakenAt', ST.takenAt ? new Date(ST.takenAt) : null], ['Issues', [...issues.list, ...todo].join(' | ') || null]];
+  const wm = wb.addWorksheet('ReportMetadata');
+  wm.addTable({ name: 'ReportMetadata', ref: 'A1', style: { theme: 'TableStyleMedium2', showRowStripes: false }, columns: meta.map(([k]) => ({ name: k, filterButton: false })), rows: [meta.map(([, v]) => v)] });
+  wm.getCell('A4').value = snap; wm.getCell('A4').font = { italic: true, color: { argb: 'FF5B5F67' } };
+  wm.columns.forEach(col => { col.width = 16; }); wm.getColumn(2).width = 26;
+  ['H', 'W'].forEach(k => wm.getColumn(k).numFmt = 'yyyy-mm-dd hh:mm'); wm.getColumn('K').numFmt = 'yyyy-mm-dd';
+  await wm.protect('', { selectLockedCells: true, selectUnlockedCells: true });
 
   // Summary first, then the report sections in reading order, data tabs last
-  const order = ['Summary', 'Safety', 'Crew', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'Data_Production', 'Data_Equipment'];
+  const order = ['Summary', 'Safety', 'Crew', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'ReportMetadata', 'Data_Production', 'Data_Equipment'];
   order.forEach((name, i) => { wb.getWorksheet(name).orderNo = i; });
   // hidden copy of the form, so Open a saved report can carry on from this file
   const wa = wb.addWorksheet('_app', { state: 'veryHidden' });
-  const json = JSON.stringify({ app: 'shift-report', v: 2, report: R, settings: ST });
+  const json = JSON.stringify({ app: 'shift-report', v: 3, schema: S.SCHEMA_VERSION, report: R, settings: S.settings });
   for (let i = 0, r = 1; i < json.length; i += 30000, r++) wa.getCell(r, 1).value = json.slice(i, i + 30000);
   await wa.protect('', {});
 
@@ -268,12 +288,15 @@ async function saveBlob(name, blob) {
 }
 window.ShiftSaveBlob = saveBlob;
 
-async function exportXlsx() {
+async function exportXlsx(final = false) {
   const msg = $('exportMsg');
   if (!window.ExcelJS) { msg.textContent = 'The Excel library is still loading. Try again in a moment.'; return; }
+  const c = S.calc(), errs = S.validate(c).list.length, todo = S.missing(c).length;
+  if (final && (errs || todo)) { msg.textContent = `It can't be marked final yet: ${[errs && `${errs} ${errs === 1 ? 'figure doesn\'t' : 'figures don\'t'} add up`, todo && `${todo} still to fill in`].filter(Boolean).join(' and ')}. Export a draft to keep a backup.`; return; }
   msg.textContent = 'Building the workbook…';
-  const R = S.report, before = [R.revision, R.exportedAt];
-  R.revision = (R.revision || 0) + 1; R.exportedAt = new Date().toISOString();
+  const R = S.report, before = [R.revision, R.exportedAt, R.status, R.configLocked];
+  R.revision = (R.revision || 0) + 1; R.exportedAt = new Date().toISOString(); R.status = final ? 'final' : 'draft';
+  S.cfg(); R.configLocked = true;   // from the first export on, the report keeps its own copy of the site settings
   try {
     const wb = await build();
     const buf = await wb.xlsx.writeBuffer();
@@ -281,15 +304,17 @@ async function exportXlsx() {
     const name = fileName();
     await saveBlob(name, blob);
     S.save(); S.refresh();
-    msg.textContent = `Saved ${name} (revision ${R.revision}). Attach it to your email or drop it in the shared drive.`;
+    msg.textContent = final ? `Saved ${name}. This is the final revision ${R.revision}, ready for the data pipeline. Any later change makes it a draft again.`
+      : `Saved ${name} as a draft (revision ${R.revision}). Drafts are backups and are left out of the data pipeline.`;
+    window.ShiftLastExport = { name, buf };
   } catch (e) {
-    [R.revision, R.exportedAt] = before; S.refresh();
+    [R.revision, R.exportedAt, R.status, R.configLocked] = before; S.refresh();
     msg.textContent = e?.code === 'declined' ? 'Download cancelled.' : `Could not save the file (${e?.message || e}).`;
   }
 }
 
 function summaryText() {
-  const c = S.calc(), d = S.report.details, ST = S.settings;
+  const c = S.calc(), d = S.report.details, ST = S.cfg();
   return [
     `${ST.site ? ST.site + ' ' : ''}${d.pit ? d.pit + ' ' : ''}shift report ${S.report.id}, ${d.date} ${d.shift} shift (supervisor ${d.supervisor || 'not set'})`,
     c.ps === 'none' ? 'Production: not captured here' : `BCM moved (${S.srcLabel('production').toLowerCase()}): ${fmtN(c.bcm)}${c.target && c.bcm != null ? ` of ${S.fmt(c.target)} target (${S.pct(c.bcm / c.target)})` : ''}`,
@@ -301,8 +326,10 @@ function summaryText() {
   ].filter(Boolean).join('\n');
 }
 
-$('btnExport').onclick = exportXlsx;
-$('btnExport2').onclick = exportXlsx;
+$('btnExport').onclick = () => exportXlsx(false);
+$('btnExport2').onclick = () => exportXlsx(false);
+$('btnFinal').onclick = () => exportXlsx(true);
+window.ShiftExport = exportXlsx;
 $('btnCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(summaryText()); $('exportMsg').textContent = 'Summary copied. Paste it into an email or a message.'; }
   catch { $('exportMsg').textContent = 'Copying is blocked here. Select the summary in the export file instead.'; }

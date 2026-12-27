@@ -196,3 +196,8 @@ dialog::backdrop{background:rgba(16,24,40,.55)}
 }
 @media print{.top,.bar,.hero-actions,button{display:none}.card{border:none}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+button:disabled{opacity:.45;cursor:not-allowed}
+table.preview{border-collapse:collapse;font-size:15px;width:100%}
+table.preview th,table.preview td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;white-space:nowrap}
+table.preview th{color:var(--muted);font-weight:700}
+#importDlg h2{font-size:22px}

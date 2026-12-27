@@ -9,7 +9,7 @@
 <meta name="description" content="End-of-shift production report for open-pit mining supervisors. Fill it in on a phone or tablet and export a formatted Excel workbook.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -122,15 +122,20 @@
   <section id="export" class="card export">
     <h2>Export</h2>
     <p class="report-id" id="reportId"></p>
+    <div class="banner" id="configNote" hidden>
+      <div><b>This report keeps the site settings it was made with</b><p class="muted" id="configText"></p></div>
+      <div class="hero-actions"><button type="button" class="ghost" id="btnUseCurrent">Use current site setup</button></div>
+    </div>
     <div id="checks" class="checks"></div>
     <div class="hero-actions">
-      <button type="button" id="btnExport" class="primary big">Export to Excel</button>
+      <button type="button" id="btnFinal" class="primary big">Mark final and export</button>
+      <button type="button" id="btnExport" class="big">Export draft</button>
       <button type="button" id="btnEmail" class="ghost">Email it</button>
       <button type="button" id="btnCopy" class="ghost">Copy summary</button>
     </div>
     <p id="exportMsg" class="muted" aria-live="polite"></p>
-    <p class="tiny muted">Exporting mid-shift is a good backup: the file opens again here with Open a saved report, on this device or any other.</p>
-    <p class="tiny muted">The workbook has a tab for each section, plus two flat data tabs (Data_Production and Data_Equipment) set up as Excel tables, so Power BI can pick them up directly.</p>
+    <p class="tiny muted">A draft is a backup you can export any time, and the file opens again here with Open a saved report. Final is for the data pipeline and needs every check to pass. Changing a final report makes it a draft again.</p>
+    <p class="tiny muted">Every workbook has the same three locked tables for Power BI: ReportMetadata, ProductionData and EquipmentData.</p>
   </section>
 
   <p class="tiny muted foot">Everything you enter stays in this browser. Nothing is sent anywhere until you export the file and send it yourself. The sample shift and default truck factors are made-up demo data.</p>
@@ -139,7 +144,7 @@
 <div class="bar" id="bar">
   <div class="wrap bar-row">
     <div class="bar-left"><div id="barStatus" class="bar-status" aria-live="polite"></div><div id="barStats" class="bar-stats"></div><span id="barSaved" class="bar-saved"></span></div>
-    <button type="button" class="primary" id="btnExport2">Export</button>
+    <button type="button" class="primary" id="btnExport2">Export draft</button>
   </div>
 </div>
 
@@ -199,6 +204,16 @@
   </section>
 </main>
 
+<dialog id="importDlg">
+  <form method="dialog">
+    <h2 id="importTitle">Check the FMS import</h2>
+    <div id="importBody"></div>
+    <div class="hero-actions end">
+      <button value="no" class="ghost">Cancel</button>
+      <button value="yes" class="primary" id="importGo">Import</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="confirm">
   <form method="dialog">
     <p id="confirmText"></p>
@@ -210,8 +225,8 @@
 </dialog>
 
 <script src="vendor/exceljs.min.js" defer></script>
-<script src="app.js?v=8" defer></script>
-<script src="export.js?v=8" defer></script>
-<script src="setup-io.js?v=8" defer></script>
+<script src="app.js?v=9" defer></script>
+<script src="export.js?v=9" defer></script>
+<script src="setup-io.js?v=9" defer></script>
 </body>
 </html>
