@@ -4,21 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shift report</title>
-<meta name="claude:search" content="A mobile-friendly end-of-shift report form for open-pit mining production supervisors. You fill in shift details, safety, truck loads, equipment hours and delays, drill and blast and handover notes, and it exports a formatted Excel workbook. Calm rice-paper and indigo layout with a red seal accent and live totals. Also called a supervisor's shift log or production report.">
-<meta name="theme-color" content="#1c2340">
+<meta name="claude:search" content="A mobile-friendly end-of-shift report form for open-pit mining production supervisors. You fill in shift details, safety, truck loads, equipment hours and delays, drill and blast and handover notes, and it exports a formatted Excel workbook. Clean off-white layout with navy navigation, an ochre accent and live totals. Also called a supervisor's shift log or production report.">
+<meta name="theme-color" content="#1f3a5f">
 <meta name="description" content="End-of-shift production report for open-pit mining supervisors. Fill it in on a phone or tablet and export a formatted Excel workbook.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Shippori+Mincho:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <header class="top">
   <div class="wrap top-row">
     <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" style="fill:var(--ink)"/><g fill="none" stroke="#f2c6a8" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="20.5" width="17" height="6" rx="3"/><circle cx="13" cy="23.5" r="1"/><circle cx="18.5" cy="23.5" r="1"/><circle cx="24" cy="23.5" r="1"/><path d="M11 20.5V15.5H14.5V9H20.5L21.5 14H26V20.5"/><path d="M16.5 11.5H19.5"/><path d="M24 14V10.5"/><path d="M11 18.5L7.5 19.5"/><path d="M4 14.5C5.5 17.5 5.5 23 4 26.5H7.5V14.5Z"/></g></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" style="fill:#f7f6f2"/><g fill="none" stroke="#1f3a5f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="10" y="20.5" width="17" height="6" rx="3"/><circle cx="13" cy="23.5" r="1"/><circle cx="18.5" cy="23.5" r="1"/><circle cx="24" cy="23.5" r="1"/><path d="M11 20.5V15.5H14.5V9H20.5L21.5 14H26V20.5"/><path d="M16.5 11.5H19.5"/><path d="M24 14V10.5"/><path d="M11 18.5L7.5 19.5"/><path d="M4 14.5C5.5 17.5 5.5 23 4 26.5H7.5V14.5Z"/></g></svg>
       <div>
         <h1>Shift report</h1>
         <p id="headline" class="muted">New report</p>
@@ -104,7 +101,7 @@
     <h2>Equipment</h2>
     <div id="equipMode"></div>
     <div id="equipmentList" class="rows"></div>
-    <h3>Delays and breakdowns</h3>
+    <h3 id="delaysHead">Delays and breakdowns</h3>
     <div id="delayMode"></div>
     <div id="delayList" class="rows"></div>
   </section>
@@ -141,7 +138,7 @@
 
 <div class="bar" id="bar">
   <div class="wrap bar-row">
-    <div class="bar-left"><div id="barStats" class="bar-stats"></div><span id="barSaved" class="bar-saved"></span></div>
+    <div class="bar-left"><div id="barStatus" class="bar-status" aria-live="polite"></div><div id="barStats" class="bar-stats"></div><span id="barSaved" class="bar-saved"></span></div>
     <button type="button" class="primary" id="btnExport2">Export</button>
   </div>
 </div>
@@ -213,8 +210,8 @@
 </dialog>
 
 <script src="vendor/exceljs.min.js" defer></script>
-<script src="app.js?v=7" defer></script>
-<script src="export.js?v=7" defer></script>
-<script src="setup-io.js?v=7" defer></script>
+<script src="app.js?v=8" defer></script>
+<script src="export.js?v=8" defer></script>
+<script src="setup-io.js?v=8" defer></script>
 </body>
 </html>

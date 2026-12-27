@@ -3,7 +3,7 @@
 {
 const S = window.Shift;
 const $ = id => document.getElementById(id);
-const HEAD = 'FF1C2340', SEAL = 'FFC0462E', PAPER = 'FFF3E6D8';
+const HEAD = 'FF1F3A5F', OCHRE = 'FF8A5F0F', ERR = 'FFB42318', PAPER = 'FFF1EFEA';
 const thin = { style: 'thin', color: { argb: 'FFD9DDE2' } };
 const border = { top: thin, left: thin, bottom: thin, right: thin };
 
@@ -35,7 +35,7 @@ function title(ws, text, sub, source) {
   ws.getCell('A1').font = { bold: true, size: 16, color: { argb: HEAD } };
   ws.getCell('A2').value = sub;
   ws.getCell('A2').font = { color: { argb: 'FF4F5A66' } };
-  if (source) { ws.getCell('A3').value = `Source: ${source}`; ws.getCell('A3').font = { bold: true, color: { argb: SEAL } }; }
+  if (source) { ws.getCell('A3').value = `Source: ${source}`; ws.getCell('A3').font = { bold: true, color: { argb: OCHRE } }; }
 }
 const n = v => (v === '' || v == null || !isFinite(parseFloat(v))) ? null : parseFloat(v);
 const ok = v => v != null && Number.isFinite(v);
@@ -120,7 +120,7 @@ async function build() {
       const sb = fms ? e.standby : c.ds === 'none' ? null : f(`IF(${none},"",SUMIFS(${mins},${dr},A${r},${cat},"Standby")/60)`, e.standby);
       we.getRow(r).values = [e.unit, e.type, e.operator, fms ? null : n(e.smuStart), fms ? null : n(e.smuEnd), op, down, sb,
         f(`IF(G${r}="","",($E$3-G${r})/$E$3)`, e.avail), f(`IF(OR(F${r}="",G${r}="",$E$3-G${r}<=0),"",F${r}/($E$3-G${r}))`, e.util)];
-      if (issues.units.has(i) || issues.dupes.has(i)) we.getRow(r).getCell(1).font = { bold: true, color: { argb: SEAL } };
+      if (issues.units.has(i) || issues.dupes.has(i)) we.getRow(r).getCell(1).font = { bold: true, color: { argb: ERR } };
     });
     const eEnd = 5 + Math.max(c.equip.length, 1); eTot = eEnd + 1;
     const sumOf = k => S.calc().equip.map(e => e[k]).filter(ok);
@@ -183,7 +183,7 @@ async function build() {
   wh.getColumn(1).width = 110;
 
   /* ---- Summary (first tab) ---- */
-  const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: SEAL } } });
+  const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: 'FFC8901F' } } });
   title(sm, 'Shift production report', sub);
   const info = [['Report ID', R.id], ['Revision', R.revision], ['Exported', new Date(R.exportedAt)], ['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather],
     ['Production source', label('production')], ['Equipment hours source', label('equipment')], ['Delays source', label('delays')]];
@@ -213,12 +213,12 @@ async function build() {
     ['B', 'C', 'D'].forEach(col => sm.getCell(`${col}${r}`).numFmt = fm);
   });
   body(sm, k0 + 1, k0 + kp.length, 4);
-  if (tgt && ok(c.bcm) && c.ps !== 'none') sm.getCell(`D${k0 + 1}`).font = { bold: true, color: { argb: c.bcm >= tgt ? 'FF1D6B3A' : 'FFB3261E' } };
+  if (tgt && ok(c.bcm) && c.ps !== 'none') sm.getCell(`D${k0 + 1}`).font = { bold: true, color: { argb: c.bcm >= tgt ? 'FF1D6B3A' : OCHRE } };
   let nr = k0 + kp.length + 2;
   skipNote(sm, `A${nr}`, 'Totals link to the other tabs, so a change there updates this page. Blank means not recorded, not zero.');
   if (issues.list.length) {
     nr += 2;
-    sm.getCell(`A${nr}`).value = 'Checks flagged at export'; sm.getCell(`A${nr}`).font = { bold: true, color: { argb: SEAL } };
+    sm.getCell(`A${nr}`).value = 'Checks flagged at export'; sm.getCell(`A${nr}`).font = { bold: true, color: { argb: ERR } };
     issues.list.forEach((t, i) => { sm.getCell(`A${nr + 1 + i}`).value = t; });
   }
   [26, 30, 14, 14].forEach((w, i) => sm.getColumn(i + 1).width = w);

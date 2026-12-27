@@ -1,7 +1,7 @@
 /* Site setup file: save the site's pits, fleet, crews and factors as an Excel workbook,
    and read one back. The workbook is plain enough to edit straight in Excel. */
 {
-const HEAD = 'FF1C2340';
+const HEAD = 'FF1F3A5F';
 const CAP = { manual: 'Manual', fms: 'FMS', none: 'Not captured' };
 const capOf = v => /fms|fleet/i.test(v) ? 'fms' : /not|none|skip/i.test(v) ? 'none' : 'manual';
 const SHEETS = {

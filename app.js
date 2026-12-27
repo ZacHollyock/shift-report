@@ -332,8 +332,21 @@ function setupKpis() {
     <div class="kpi"><span>Units</span><b>${settings.fleet.filter(x => x.unit).length}</b></div>
     <div class="kpi"><span>People</span><b>${people}</b></div>`;
 }
+// hide what this site doesn't capture, so supervisors only see what they fill in
+function applyCapture() {
+  const cap = settings.capture, noProd = cap.production === 'none', noEq = cap.equipment === 'none', noDl = cap.delays === 'none';
+  $('production').hidden = noProd;
+  $('equipment').hidden = noEq && noDl;
+  ['equipMode', 'equipmentList'].forEach(id => { $(id).hidden = noEq; });
+  ['delaysHead', 'delayMode', 'delayList'].forEach(id => { $(id).hidden = noDl; });
+  $('equipment').querySelector('h2').textContent = noEq ? 'Delays' : noDl ? 'Equipment' : 'Equipment and delays';
+  document.querySelectorAll('#reportNav a').forEach(a => {
+    if (a.hash === '#production') a.hidden = noProd;
+    if (a.hash === '#equipment') { a.hidden = noEq && noDl; a.textContent = noEq ? 'Delays' : 'Equipment'; }
+  });
+}
 function renderAll() {
-  renderDetails(); renderSafety(); renderProduction(); renderEquipment(); renderDrill(); renderHandover();
+  renderDetails(); renderSafety(); renderProduction(); renderEquipment(); renderDrill(); renderHandover(); applyCapture();
   $('setupBanner').hidden = hasSetup();
   update();
 }
@@ -354,16 +367,23 @@ function update() {
 
   const est = c.ps === 'manual' || c.ps === 'fallback', none = c.ps === 'none';
   const share = c.target && c.bcm != null ? c.bcm / c.target : null;
-  $('kpis').innerHTML = `
-    <div class="kpi main"><span>${none ? 'BCM moved · not captured here' : `${est ? 'Estimated BCM' : 'BCM reported by FMS'}${c.target ? ` · target ${fmt(c.target)}` : ''}`}</span><b>${fmtN(c.bcm)}</b>
-      ${!none && c.target ? `<div class="meter" role="img" aria-label="${pct(share)} of target"><i style="width:${Math.min(100, (share || 0) * 100)}%"></i></div><span>${share != null ? pct(share) + ' of target' : 'No loads yet'}</span>` : !none ? '<span>Set a target in Site setup to track progress</span>' : ''}</div>
-    <div class="kpi"><span>Truck loads</span><b>${fmtN(c.loads)}</b></div>
-    <div class="kpi"><span>${est ? 'Est. tonnes' : 'Tonnes'}</span><b>${fmtN(c.tonnes)}</b></div>
-    <div class="kpi"><span>Metres drilled</span><b>${fmtN(c.metres)}</b></div>
-    <div class="kpi"><span>Availability</span><b>${pct(c.avail)}</b></div>
-    <div class="kpi"><span>Utilisation</span><b>${pct(c.util)}</b></div>
-    <div class="kpi"><span>Safety items</span><b>${c.safety}</b></div>`;
-  $('barStats').innerHTML = `<span>${est ? 'Est. BCM' : 'BCM'} <b>${fmtN(c.bcm)}</b></span><span>Loads <b>${fmtN(c.loads)}</b></span><span>Tonnes <b>${fmtN(c.tonnes)}</b></span><span>Metres <b>${fmtN(c.metres)}</b></span>`;
+  const u = (v, unit) => v === '–' ? v : `${v}<small>${unit}</small>`;
+  const kpi = (label, value) => `<div class="kpi"><span>${label}</span><b>${value}</b></div>`;
+  $('kpis').innerHTML = (none ? '' : `
+    <div class="kpi main"><span>${est ? 'Estimated BCM moved' : 'BCM moved, reported by FMS'}${c.target ? ` · target ${fmt(c.target)} BCM` : ''}</span><b>${u(fmtN(c.bcm), 'BCM')}</b>
+      ${c.target ? `<div class="meter" role="img" aria-label="${pct(share)} of target"><i style="width:${Math.min(100, (share || 0) * 100)}%"></i></div><span>${share != null ? pct(share) + ' of target' : 'No loads yet'}</span>` : '<span>Set a target in Site setup to track progress</span>'}</div>
+    ${kpi('Truck loads', u(fmtN(c.loads), 'loads'))}
+    ${kpi(est ? 'Estimated tonnes' : 'Tonnes', u(fmtN(c.tonnes), 't'))}`) +
+    kpi('Metres drilled', u(fmtN(c.metres), 'm')) +
+    (c.es === 'none' && c.ds === 'none' ? '' : kpi('Availability', pct(c.avail)) + kpi('Utilisation', pct(c.util))) +
+    kpi('Safety items', c.safety);
+  $('barStats').innerHTML = (none ? '' : `<span>${est ? 'Est. BCM' : 'BCM'} <b>${fmtN(c.bcm)}</b></span><span>Loads <b>${fmtN(c.loads)}</b></span><span>Tonnes <b>${fmtN(c.tonnes)}</b></span>`) + `<span>Metres <b>${fmtN(c.metres)}</b></span>`;
+  // status: saved, still to fill in, figures that don't add up, ready
+  const todo = missing(c).length, errs = issues.list.length;
+  $('barStatus').innerHTML = `<span class="status ${saveState}">${saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saving' : 'Saving…'}</span>` +
+    (errs ? `<span class="status error">${errs} ${errs === 1 ? 'error' : 'errors'}</span>` : '') +
+    (todo ? `<span class="status incomplete">${todo} to fill in</span>` : '') +
+    (!errs && !todo ? '<span class="status ready">Ready to export</span>' : '');
   const d = report.details;
   $('headline').textContent = [settings.site, d.pit, d.date && new Date(d.date + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }), d.shift && d.shift + ' shift'].filter(Boolean).join(' · ') || 'New report';
   $('reportId').innerHTML = `Report <b>${esc(report.id)}</b> · ${report.revision ? `revision ${report.revision}, last exported ${new Date(report.exportedAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. The next export is revision ${report.revision + 1}.` : 'not exported yet. The first export is revision 1.'}`;
@@ -395,7 +415,9 @@ function validate(c = calc()) {
   }
   return { list, units, dupes, overlaps };
 }
-function problems(c = calc(), issues = validate(c)) {
+function problems(c = calc(), issues = validate(c)) { return missing(c).concat(issues.list); }
+// things still to fill in, as opposed to figures that don't add up
+function missing(c = calc()) {
   const p = [], d = report.details;
   if (!d.date) p.push('Add the shift date.');
   if (!d.supervisor.trim()) p.push('Add the supervisor name.');
@@ -409,12 +431,14 @@ function problems(c = calc(), issues = validate(c)) {
     if (r.truck && r.material && r.bcmPer == null) p.push(`There's no truck factor for a ${r.truck} carrying ${r.material}. Add one in Site setup.`);
     if (r.material && r.sg == null) p.push(`There's no bank density for ${r.material}, so its tonnes are left blank.`);
   });
-  return p.concat(issues.list);
+  return p;
 }
 function renderChecks(c, issues) {
-  const p = problems(c, issues);
-  $('checks').innerHTML = p.length ? p.map(t => `<div class="warn">${esc(t)}</div>`).join('') + '<div class="tiny muted">You can still export with these open.</div>'
-    : '<div class="ok">Everything needed is filled in.</div>';
+  const todo = missing(c), errs = issues.list;
+  $('checks').innerHTML = !todo.length && !errs.length ? '<div class="ok">Everything needed is filled in and the figures add up. Ready to export.</div>'
+    : (errs.length ? `<div class="group">Figures that don't add up</div>` + errs.map(t => `<div class="err">${esc(t)}</div>`).join('') : '')
+    + (todo.length ? `<div class="group">Still to fill in</div>` + todo.map(t => `<div class="todo">${esc(t)}</div>`).join('') : '')
+    + '<div class="tiny muted">You can still export with these open. Figures are never changed to make them fit.</div>';
 }
 
 /* ---------- state edits ---------- */
@@ -429,20 +453,22 @@ function getList(name) {
   if (name.startsWith('@settings.')) return name.slice(10).split('.').reduce((o, k) => o[k], settings);
   return name.split('.').reduce((o, k) => o[k], report);
 }
-let saveTimer;
+let saveTimer, saveState = 'saving';
 function save() {
   report.updated = new Date().toISOString();
   clearTimeout(saveTimer);
   try {
     localStorage.setItem(KEY, JSON.stringify(report)); localStorage.setItem(SKEY, JSON.stringify(settings));
     const t = 'Saved on this device at ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
-    $('saved').textContent = t; $('barSaved').textContent = t;
+    $('saved').textContent = t; $('barSaved').textContent = t; saveState = 'saved';
   } catch {
-    $('saved').textContent = $('barSaved').textContent = 'Not saving on this device. Export to keep a copy.';
+    $('saved').textContent = $('barSaved').textContent = 'Not saving on this device. Export to keep a copy.'; saveState = 'error';
   }
+  paintSaved();
   window.claude?.hot?.snapshot?.(() => ({ report, settings }));
 }
-const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); };
+const saveSoon = () => { clearTimeout(saveTimer); if (saveState !== 'error') saveState = 'saving'; paintSaved(); saveTimer = setTimeout(save, 250); };
+function paintSaved() { const el = document.querySelector('#barStatus .status'); if (!el) return; el.className = `status ${saveState}`; el.textContent = saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saving' : 'Saving…'; }
 // save straight away when the tab closes, the app is switched away from or the phone locks
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
@@ -583,6 +609,18 @@ function demoSetup() {
   });
 }
 
+/* ---------- section tabs follow the scroll ---------- */
+if ('IntersectionObserver' in window) {
+  const links = [...document.querySelectorAll('#reportNav a')];
+  const seen = new Map();
+  const io = new IntersectionObserver(es => {
+    es.forEach(e => seen.set(e.target.id, e.isIntersecting ? e.boundingClientRect.top : null));
+    const vis = [...seen].filter(([, t]) => t != null).sort((a, b) => a[1] - b[1])[0];
+    if (vis) links.forEach(a => a.classList.toggle('on', a.hash === '#' + vis[0]));
+  }, { rootMargin: '-130px 0px -55% 0px' });
+  links.forEach(a => { const s = document.querySelector(a.hash); if (s) io.observe(s); });
+}
+
 /* ---------- FMS import (CSV) ---------- */
 function parseCsv(text) {
   const rows = []; let row = [], cell = '', q = false;
@@ -681,7 +719,7 @@ const boot = d => {
   if (report.updated) {
     const when = new Date(report.updated), dd = report.details;
     const t = 'Saved on this device at ' + when.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
-    $('saved').textContent = $('barSaved').textContent = t;
+    $('saved').textContent = $('barSaved').textContent = t; saveState = 'saved'; paintSaved();
     const has = report.production.length || report.safety.items.length || report.delays.length || report.handover.notes || report.personnel.length;
     if (has) {
       $('resumeTitle').textContent = `Welcome back${dd.supervisor ? ', ' + dd.supervisor.split(' ')[0] : ''}`;
