@@ -108,7 +108,7 @@ button.primary{background:var(--navy);color:var(--on-navy);border-color:var(--na
 button.primary:hover{background:var(--navy-2)}
 button.big{font-size:17px;padding:12px 24px}
 button.ghost:hover{background:var(--sunk)}
-button.danger{color:var(--bad)}
+button.danger{color:var(--ink)}
 button.add{margin-top:10px;background:none;border-style:dashed;width:100%;color:var(--navy)}
 button.del{background:none;border:none;color:var(--muted);font-size:15px;padding:10px;min-height:44px}
 button.del:hover{color:var(--bad)}
@@ -128,7 +128,7 @@ button.del:hover{color:var(--bad)}
 
 /* crew on shift */
 .people{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
-.person{display:flex;align-items:center;gap:12px;padding:8px 12px;background:var(--sunk);border-radius:var(--r);min-height:56px;font-size:16px;color:var(--ink);font-weight:600;cursor:pointer}
+.person{display:flex;flex-direction:row;align-items:center;gap:12px;padding:8px 12px;background:var(--sunk);border-radius:var(--r);min-height:56px;font-size:16px;color:var(--ink);font-weight:600;cursor:pointer}
 .person small{display:block;font-weight:500;color:var(--muted);font-size:14px}
 .person.away{opacity:.55}
 .person.away span{text-decoration:line-through}

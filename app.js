@@ -400,7 +400,7 @@ function update() {
   const showCfg = report.configLocked && !sameConfig();
   $('configNote').hidden = !showCfg;
   if (showCfg) $('configText').textContent = `Its truck factors, densities, capture modes and target are the ones saved ${report.config.takenAt ? 'on ' + new Date(report.config.takenAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'with the report'}, which differ from this device's site setup. That keeps old figures from changing.`;
-  $('barStatus').innerHTML = `<span class="status ${saveState}">${saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saving' : 'Saving…'}</span>` +
+  $('barStatus').innerHTML = `<span class="status ${saveState === 'idle' ? 'saving' : saveState}">${STATE_LABEL[saveState]}</span>` +
     (errs ? `<span class="status error">${errs} ${errs === 1 ? 'error' : 'errors'}</span>` : '') +
     (todo ? `<span class="status incomplete">${todo} to fill in</span>` : '') +
     (!errs && !todo ? '<span class="status ready">Ready to export</span>' : '');
@@ -474,7 +474,7 @@ function getList(name) {
   if (name.startsWith('@settings.')) return name.slice(10).split('.').reduce((o, k) => o[k], settings);
   return name.split('.').reduce((o, k) => o[k], report);
 }
-let saveTimer, saveState = 'saving';
+let saveTimer, saveState = 'idle';
 function save() {
   report.updated = new Date().toISOString();
   clearTimeout(saveTimer);
@@ -489,7 +489,8 @@ function save() {
   window.claude?.hot?.snapshot?.(() => ({ report, settings }));
 }
 const saveSoon = () => { clearTimeout(saveTimer); if (saveState !== 'error') saveState = 'saving'; paintSaved(); saveTimer = setTimeout(save, 250); };
-function paintSaved() { const el = document.querySelector('#barStatus .status'); if (!el) return; el.className = `status ${saveState}`; el.textContent = saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saving' : 'Saving…'; }
+function paintSaved() { const el = document.querySelector('#barStatus .status'); if (!el) return; el.className = `status ${saveState === 'idle' ? 'saving' : saveState}`; el.textContent = STATE_LABEL[saveState]; }
+const STATE_LABEL = { idle: 'Nothing to save yet', saving: 'Saving…', saved: 'Saved', error: 'Not saving' };
 // save straight away when the tab closes, the app is switched away from or the phone locks
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
