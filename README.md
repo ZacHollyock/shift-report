@@ -12,25 +12,41 @@ An end-of-shift production report for open-pit mining supervisors. The superviso
 | --- | --- |
 | Shift details | Date, day or night, pit, supervisor, crew, weather, shift times |
 | Safety | Pre-start, toolbox topic, incidents, near misses and hazards with actions |
-| Production | Truck loads per excavator, material, source and destination. BCM and tonnes come from truck factors and material densities |
-| Equipment | SMU readings per unit, with availability and utilisation worked out from the delays |
+| Production | Truck loads per excavator, material, source and destination, with BCM and tonnes estimated from truck factors and bank densities. Or the totals the FMS reports, or skipped (see capture modes) |
+| Equipment | SMU readings per unit (or FMS hours), with availability and utilisation worked out from the delays |
 | Delays | Delay codes (breakdown, planned maintenance, weather, blast clearance and more) with minutes |
 | Drill and blast | Holes, metres and drill hours per rig, metres per hour, and any blast fired |
 | Crew on shift | People from the chosen crew, with anyone away unticked |
 | Handover | Shift comments and notes for the next shift |
 
+## Capture modes and data sources
+
+Each site picks, in Site setup, how production, equipment hours and delays are captured:
+
+- **Manual:** loads × the site's truck factor gives an **estimated** BCM, and the material's bank density gives estimated tonnes. Hours come from SMU readings and delays are logged by hand.
+- **FMS:** type in, or import as CSV, the totals the fleet management system reports.
+- **Not captured:** the section is skipped and its figures are left out, not shown as zero.
+
+If the FMS is down on a shift, the supervisor ticks **FMS unavailable** and enters figures by hand. Every screen, sheet and data row names its source (Estimated from truck factors, Reported by FMS, Estimated from truck factors (FMS unavailable), Not captured), so estimated, reported and missing figures can't be mixed up.
+
+Truck factors can be set per truck type and per material. A factor with a material wins over the truck's general factor.
+
+## Blank is not zero, and checks
+
+A missing reading stays blank all the way through to Excel: no 0 loads, no 100% availability for a unit nothing was recorded for. The report flags, without changing the numbers: duplicate unit IDs, SMU end below start, operating hours over the hours a unit was available, down time over the shift, hours adding up to more than the shift, overlapping delays on the same unit, delays for units not on the list, and load lines with no truck factor or density.
+
 ## The Excel export
 
-One workbook named like `Shift Report - 2026-12-26 - Day Shift - Pit 3 - Site.xlsx`, with tabs:
+Each report has an ID like `SR-20261227-0602-K7Q`. Every export bumps the revision, so the file is named like `Shift Report - 2026-12-26 - Day Shift - Pit 3 - Site - rev 1.xlsx`, with tabs:
 
 - **Crew:** who was on shift and who was away.
-- **Summary:** shift details and the key numbers against target. Every number is a formula linked to the other tabs.
+- **Summary:** report ID, revision, export time, the source of each dataset, and the key numbers against target. Numbers are formulas linked to the other tabs. Any checks still open are listed.
 - **Safety, Production, Equipment, Delays, Drill & Blast, Handover:** one tab per section, with totals as live formulas. Equipment availability and utilisation use `SUMIFS` over the Delays tab, so editing a delay updates them.
-- **Data_Production and Data_Equipment:** flat Excel tables, one row per line, with date, shift, site and pit on every row. Point Power BI at a folder of these files and append them to build a production history.
+- **Data_Production and Data_Equipment:** flat Excel tables, one row per line, with report ID, revision, export time, date, shift, site, pit and data source on every row. They're a locked snapshot of that revision (sheet protection, sorting and filtering still allowed), so they can't drift from the formula tabs. To correct a report, change it in the app (or open the exported file there) and export the next revision. Point Power BI at a folder of these files, append them, and keep the highest revision per ReportID.
 
 ## Site setup
 
-Each site sets itself up once in the **Site setup** tab: site name, pits, fleet, crews (people and roles), truck factors and material densities. **Save setup as Excel** downloads a workbook (`Site setup - <site>.xlsx`) with a tab for each list, which can also be edited straight in Excel.
+Each site sets itself up once in the **Site setup** tab: site name, capture modes, pits, fleet, crews (people and roles), truck factors and material densities. **Save setup as Excel** downloads a workbook (`Site setup - <site>.xlsx`) with a tab for each list, which can also be edited straight in Excel.
 
 On any device, upload that file (from Site setup, or the banner on the report) and every report starts ready: the pit and crew become dropdowns, picking a crew fills in the crew on shift (untick anyone away), sets the supervisor and loads the fleet as the equipment list, and operators are picked from the people on shift. The setup is remembered on the device after the first upload.
 

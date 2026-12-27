@@ -18,6 +18,14 @@ const DELAY_CODES = [
 const EQUIP_TYPES = ['Excavator', 'Loader', 'Truck', 'Drill', 'Dozer', 'Grader', 'Water cart', 'Other'];
 const SAFETY_TYPES = ['Hazard', 'Near miss', 'First aid', 'Incident'];
 const WEATHER = ['Fine', 'Hot', 'Windy', 'Dusty', 'Rain', 'Storm', 'Fog'];
+// how each set of figures is captured at a site
+const CAPTURE = [['manual', 'Manual entry'], ['fms', 'Fleet management system (FMS)'], ['none', 'Not captured here']];
+const DATASETS = { production: 'Production', equipment: 'Equipment hours', delays: 'Delays' };
+const SOURCE_LABEL = {
+  production: { manual: 'Estimated from truck factors', fms: 'Reported by FMS', fallback: 'Estimated from truck factors (FMS unavailable)', none: 'Not captured' },
+  equipment: { manual: 'Manual SMU readings', fms: 'Reported by FMS', fallback: 'Manual SMU readings (FMS unavailable)', none: 'Not captured' },
+  delays: { manual: 'Manual entry', fms: 'Reported by FMS', fallback: 'Manual entry (FMS unavailable)', none: 'Not captured' },
+};
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -26,11 +34,18 @@ const defaultSettings = () => ({
   trucks: [{ type: 'CAT 777', bcm: 35 }, { type: 'CAT 785', bcm: 50 }, { type: 'CAT 789', bcm: 70 }],
   materials: [{ name: 'Ore', sg: 2.7 }, { name: 'Low grade', sg: 2.6 }, { name: 'Waste', sg: 2.4 }, { name: 'Topsoil', sg: 1.8 }],
   pits: [], fleet: [], crews: [],
+  capture: { production: 'manual', equipment: 'manual', delays: 'manual' },
 });
 const hasSetup = () => !!(settings.pits.length || settings.fleet.length || settings.crews.length);
 
+const newId = () => {
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(3)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+  return `SR-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}-${rand}`;
+};
 const blank = () => ({
-  v: 1,
+  v: 2, id: newId(), revision: 0, exportedAt: null,
+  fallback: { production: false, equipment: false, delays: false },
   details: { date: today(), shift: 'Day', pit: '', supervisor: '', crew: '', weather: 'Fine', start: '06:00', end: '18:00' },
   safety: { prestart: false, toolbox: '', items: [] },
   personnel: [], production: [], equipment: [], delays: [], drill: [],
@@ -44,44 +59,75 @@ let report = load(KEY, blank);
 let settings = Object.assign(defaultSettings(), load(SKEY, defaultSettings));
 // fill in any keys added in later versions
 report = Object.assign(blank(), report);
+if (!report.fallback) report.fallback = { production: false, equipment: false, delays: false };
+settings.capture = Object.assign({ production: 'manual', equipment: 'manual', delays: 'manual' }, settings.capture);
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const fmt = (n, d = 0) => Number(n).toLocaleString('en-AU', { maximumFractionDigits: d, minimumFractionDigits: d });
-const pct = n => isFinite(n) ? `${Math.round(n * 100)}%` : '–';
+const pct = n => (n != null && isFinite(n)) ? `${Math.round(n * 100)}%` : '–';
+const fmtN = (n, d = 0) => (n != null && isFinite(n)) ? fmt(n, d) : '–';
+const has = v => v !== '' && v != null && isFinite(parseFloat(v));
+const val = v => has(v) ? parseFloat(v) : null;
+const sumN = a => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) : null; };
+const avgN = a => { const v = a.filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 
 /* ---------- calculations (shared with export.js) ---------- */
-const truckBcm = t => num(settings.trucks.find(x => x.type === t)?.bcm);
-const matSg = m => num(settings.materials.find(x => x.name === m)?.sg);
+// truck factor: a row for this truck and material wins over the truck's "all materials" row
+const factorFor = (truck, material) => {
+  const rows = settings.trucks.filter(x => x.type === truck);
+  const row = rows.find(x => x.material && x.material === material) || rows.find(x => !x.material);
+  return row && has(row.bcm) ? parseFloat(row.bcm) : null;
+};
+const matSg = m => val(settings.materials.find(x => x.name === m)?.sg);
 const delayCat = code => DELAY_CODES.find(c => c[0] === code)?.[2] || 'Standby';
 const delayName = code => DELAY_CODES.find(c => c[0] === code)?.[1] || '';
+// effective source of a dataset for this report: manual, fms, fallback (FMS unavailable) or none
+const src = ds => { const m = settings.capture[ds] || 'manual'; return m === 'none' ? 'none' : m === 'fms' ? (report.fallback[ds] ? 'fallback' : 'fms') : 'manual'; };
+const srcLabel = ds => SOURCE_LABEL[ds][src(ds)];
+const entersManually = ds => src(ds) === 'manual' || src(ds) === 'fallback';
+
+// minutes from shift start, wrapping past midnight
+const minsFromStart = t => {
+  if (!/^\d{1,2}:\d{2}/.test(t || '')) return null;
+  const [h, m] = t.split(':').map(Number), [sh, sm] = (report.details.start || '00:00').split(':').map(Number);
+  let x = h * 60 + m - (sh * 60 + sm); if (x < 0) x += 1440; return x;
+};
 
 function calc() {
   const H = num(settings.shiftHours) || 12;
-  const prod = report.production.map(r => {
-    const bcmPer = truckBcm(r.truck), bcm = num(r.loads) * bcmPer, sg = matSg(r.material);
-    return { ...r, bcmPer, bcm, sg, t: bcm * sg };
+  const ps = src('production'), es = src('equipment'), ds = src('delays');
+  const prod = ps === 'none' ? [] : report.production.map(r => {
+    if (ps === 'fms') return { ...r, bcmPer: null, bcm: val(r.bcm), sg: matSg(r.material), t: val(r.tonnes) };
+    const bcmPer = factorFor(r.truck, r.material), loads = val(r.loads), sg = matSg(r.material);
+    const bcm = loads != null && bcmPer != null ? loads * bcmPer : null;
+    return { ...r, bcmPer, bcm, sg, t: bcm != null && sg != null ? bcm * sg : null };
   });
-  const equip = report.equipment.map(r => {
-    const op = Math.max(0, num(r.smuEnd) - num(r.smuStart));
-    const mins = cat => report.delays.filter(d => d.unit && d.unit === r.unit && delayCat(d.code) === cat).reduce((a, d) => a + num(d.minutes), 0);
-    const down = mins('Down') / 60, standby = mins('Standby') / 60;
-    const avail = (H - down) / H, util = (H - down) > 0 ? op / (H - down) : NaN;
-    return { ...r, op, down, standby, avail, util, smuBad: r.smuStart !== '' && r.smuEnd !== '' && num(r.smuEnd) < num(r.smuStart), overHours: op > H };
+  const delays = ds === 'none' ? [] : report.delays;
+  const equip = es === 'none' ? [] : report.equipment.map(r => {
+    let op, down, standby;
+    if (es === 'fms') { op = val(r.opHrs); down = val(r.downHrs); standby = val(r.standbyHrs); }
+    else {
+      op = has(r.smuStart) && has(r.smuEnd) ? parseFloat(r.smuEnd) - parseFloat(r.smuStart) : null;
+      const mins = cat => delays.filter(d => d.unit && d.unit === r.unit && delayCat(d.code) === cat).reduce((a, d) => a + num(d.minutes), 0) / 60;
+      down = ds === 'none' ? null : mins('Down'); standby = ds === 'none' ? null : mins('Standby');
+    }
+    // a unit with no hours and no delays logged has nothing recorded, so its availability stays blank
+    const logged = es === 'fms' ? op != null || down != null : op != null || delays.some(d => d.unit && d.unit === r.unit);
+    if (!logged) { down = null; standby = null; }
+    const availHrs = down != null ? H - down : null;
+    const avail = down != null ? availHrs / H : null;
+    const util = op != null && availHrs != null && availHrs > 0 ? op / availHrs : null;
+    return { ...r, op, down, standby, availHrs, avail, util };
   });
-  const drill = report.drill.map(r => ({ ...r, mph: num(r.hours) > 0 ? num(r.metres) / num(r.hours) : NaN }));
-  const sum = (a, k) => a.reduce((s, r) => s + num(r[k]), 0);
-  const withAvail = equip.filter(e => e.unit);
+  const drill = report.drill.map(r => ({ ...r, mph: num(r.hours) > 0 ? num(r.metres) / num(r.hours) : null }));
   return {
-    H, prod, equip, drill,
-    loads: sum(prod, 'loads'), bcm: sum(prod, 'bcm'), tonnes: sum(prod, 't'),
-    oreT: prod.filter(p => /ore|low/i.test(p.material || '')).reduce((s, p) => s + p.t, 0),
-    metres: sum(drill, 'metres'), holes: sum(drill, 'holes'),
+    H, prod, equip, drill, ps, es, ds,
+    loads: sumN(prod.map(p => val(p.loads))), bcm: sumN(prod.map(p => p.bcm)), tonnes: sumN(prod.map(p => p.t)),
+    metres: sumN(drill.map(d => val(d.metres))), holes: sumN(drill.map(d => val(d.holes))),
     safety: report.safety.items.length,
-    incidents: report.safety.items.filter(i => i.type === 'Incident' || i.type === 'First aid').length,
-    avail: withAvail.length ? withAvail.reduce((s, e) => s + e.avail, 0) / withAvail.length : NaN,
-    util: withAvail.filter(e => isFinite(e.util)).length ? withAvail.filter(e => isFinite(e.util)).reduce((s, e) => s + e.util, 0) / withAvail.filter(e => isFinite(e.util)).length : NaN,
+    avail: avgN(equip.map(e => e.avail)), util: avgN(equip.map(e => e.util)),
     target: num(settings.bcmTarget),
   };
 }
@@ -150,38 +196,79 @@ function renderSafety() {
       ${field('Reported to', `safety.items.${i}.reported`, r.reported)}
       ${del('safety.items', i)}</div>`).join('') : empty('Nothing logged. Add an item if anything came up this shift.');
 }
+// the line above each dataset: where its figures come from, an FMS import and a fallback switch
+function modeBar(ds, intro) {
+  const mode = settings.capture[ds] || 'manual', s = src(ds);
+  if (mode === 'none') return `<div class="mode"><span class="src">${SOURCE_LABEL[ds].none}</span><p class="skip">This site records ${DATASETS[ds].toLowerCase()} in another system, so it isn't entered here. Change it in Site setup if that's wrong.</p></div>`;
+  const est = ds === 'production' && s !== 'fms';
+  let html = `<div class="mode"><span class="src${est ? ' est' : ''}">${esc(srcLabel(ds))}</span>`;
+  if (mode === 'fms') {
+    html += s === 'fms' ? `<label class="btn ghost file-btn">Import FMS export (CSV)<input type="file" accept=".csv,text/csv" data-import="${ds}"></label>` : '';
+    html += field('FMS unavailable this shift, enter manually', `fallback.${ds}`, report.fallback[ds], 'check');
+  }
+  html += `<p class="muted">${intro[s] || ''}</p><p class="muted" id="msg-${ds}" aria-live="polite"></p></div>`;
+  return html;
+}
 function renderProduction() {
+  const ps = src('production');
+  $('prodMode').innerHTML = modeBar('production', {
+    manual: 'One line per excavator, material and destination. BCM is estimated from the site truck factors, and tonnes from bank density.',
+    fallback: 'The FMS is down, so loads are entered by hand and BCM is estimated from truck factors. The export marks these as estimates.',
+    fms: 'Enter or import the totals the FMS reports. Loads are optional. These are reported figures, not estimates.',
+  });
+  if (ps === 'none') { $('productionList').innerHTML = ''; return; }
   const units = report.equipment.filter(e => /Excavator|Loader/.test(e.type)).map(e => e.unit).filter(Boolean);
-  $('productionList').innerHTML = report.production.length ? report.production.map((r, i) => `<div class="row">
-      ${units.length ? select('Excavator', `production.${i}.digger`, r.digger, units, 'Pick a unit') : field('Excavator', `production.${i}.digger`, r.digger, 'text', 'placeholder="e.g. EX01"')}
+  const digger = (r, i) => units.length ? select('Excavator', `production.${i}.digger`, r.digger, units, 'Pick a unit') : field('Excavator', `production.${i}.digger`, r.digger, 'text', 'placeholder="e.g. EX01"');
+  const rows = report.production.map((r, i) => `<div class="row">
+      ${digger(r, i)}
       ${select('Material', `production.${i}.material`, r.material, settings.materials.map(m => m.name), 'Pick')}
       ${field('Source (block)', `production.${i}.source`, r.source)}
       ${field('Destination', `production.${i}.dest`, r.dest, 'text', 'list="destList"')}
-      ${select('Truck type', `production.${i}.truck`, r.truck, settings.trucks.map(t => t.type), 'Pick')}
-      ${field('Loads', `production.${i}.loads`, r.loads, 'number', 'min="0"')}
-      ${out('BCM', `p${i}bcm`)}${out('Tonnes', `p${i}t`)}
-      ${del('production', i)}</div>`).join('') + `<datalist id="destList">${opts(['ROM pad', 'Crusher', 'Waste dump', 'Low grade stockpile', 'Topsoil stockpile'])}</datalist>`
-    : empty('No loads yet. Add a line for each excavator and material.');
+      ${ps === 'fms'
+        ? field('Loads (optional)', `production.${i}.loads`, r.loads, 'number', 'min="0"') + field('BCM (reported)', `production.${i}.bcm`, r.bcm, 'number', 'min="0"') + field('Tonnes (reported)', `production.${i}.tonnes`, r.tonnes, 'number', 'min="0"')
+        : select('Truck type', `production.${i}.truck`, r.truck, [...new Set(settings.trucks.map(t => t.type).filter(Boolean))], 'Pick') + field('Loads', `production.${i}.loads`, r.loads, 'number', 'min="0"') + out('Est. BCM', `p${i}bcm`) + out('Est. tonnes', `p${i}t`)}
+      ${del('production', i)}</div>`).join('');
+  $('productionList').innerHTML = (rows || empty(ps === 'fms' ? 'No FMS figures yet. Import the FMS export or add lines.' : 'No loads yet. Add a line for each excavator and material.')) +
+    `<datalist id="destList">${opts(['ROM pad', 'Crusher', 'Waste dump', 'Low grade stockpile', 'Topsoil stockpile'])}</datalist>` +
+    `<button type="button" class="add" data-add="production">Add ${ps === 'fms' ? 'line' : 'load line'}</button>`;
 }
 function renderEquipment() {
+  const es = src('equipment'), ds = src('delays');
+  $('equipMode').innerHTML = modeBar('equipment', {
+    manual: ds === 'none' ? 'Hour meter (SMU) readings for each unit. Delays aren\'t captured here, so availability and utilisation are left blank.' : 'Hour meter (SMU) readings for each unit. Availability and utilisation come from the delays below.',
+    fallback: 'The FMS is down, so hours come from SMU readings typed in here.',
+    fms: 'Enter or import the hours the FMS reports for each unit: operating, down and standby.',
+  });
   const operators = report.personnel.filter(x => x.present).map(x => x.name);
   report.equipment.forEach(e => { if (e.operator && !operators.includes(e.operator) && operators.length) operators.push(e.operator); });
-  $('equipmentList').innerHTML = report.equipment.length ? report.equipment.map((r, i) => `<div class="row">
+  if (es === 'none') { $('equipmentList').innerHTML = ''; }
+  else {
+    const rows = report.equipment.map((r, i) => `<div class="row">
       ${field('Unit', `equipment.${i}.unit`, r.unit, 'text', 'placeholder="e.g. EX01"')}
       ${select('Type', `equipment.${i}.type`, r.type, EQUIP_TYPES)}
       ${operators.length ? select('Operator', `equipment.${i}.operator`, r.operator, operators, 'Pick') : field('Operator', `equipment.${i}.operator`, r.operator)}
-      ${field('SMU start', `equipment.${i}.smuStart`, r.smuStart, 'number')}
-      ${field('SMU end', `equipment.${i}.smuEnd`, r.smuEnd, 'number')}
-      ${out('Operating hrs', `e${i}op`)}${out('Availability', `e${i}av`)}${out('Utilisation', `e${i}ut`)}
-      ${del('equipment', i)}</div>`).join('') : empty('No units yet. Add each piece of equipment that worked this shift.');
+      ${es === 'fms'
+        ? field('Operating hrs', `equipment.${i}.opHrs`, r.opHrs, 'number', 'min="0"') + field('Down hrs', `equipment.${i}.downHrs`, r.downHrs, 'number', 'min="0"') + field('Standby hrs', `equipment.${i}.standbyHrs`, r.standbyHrs, 'number', 'min="0"')
+        : field('SMU start', `equipment.${i}.smuStart`, r.smuStart, 'number') + field('SMU end', `equipment.${i}.smuEnd`, r.smuEnd, 'number') + out('Operating hrs', `e${i}op`)}
+      ${out('Availability', `e${i}av`)}${out('Utilisation', `e${i}ut`)}
+      ${del('equipment', i)}</div>`).join('');
+    $('equipmentList').innerHTML = (rows || empty('No units yet. Add each piece of equipment that worked this shift.')) + '<button type="button" class="add" data-add="equipment">Add unit</button>';
+  }
+  $('delayMode').innerHTML = modeBar('delays', {
+    manual: 'Breakdowns and planned maintenance count as down time. Everything else counts as standby.',
+    fallback: 'The FMS is down, so delays are typed in here. Breakdowns and planned maintenance count as down time.',
+    fms: 'Import the delays the FMS logged, or add them. Breakdowns and planned maintenance count as down time.',
+  });
+  if (ds === 'none') { $('delayList').innerHTML = ''; return; }
   const units = report.equipment.map(e => e.unit).filter(Boolean);
-  $('delayList').innerHTML = report.delays.length ? report.delays.map((r, i) => `<div class="row">
-      ${select('Unit', `delays.${i}.unit`, r.unit, units, 'Pick a unit')}
+  const rows = report.delays.map((r, i) => `<div class="row">
+      ${units.length ? select('Unit', `delays.${i}.unit`, r.unit, units.includes(r.unit) || !r.unit ? units : [...units, r.unit], 'Pick a unit') : field('Unit', `delays.${i}.unit`, r.unit)}
       ${select('Delay code', `delays.${i}.code`, r.code, DELAY_CODES.map(c => [c[0], `${c[0]} · ${c[1]}`]))}
       ${field('Start', `delays.${i}.start`, r.start, 'time')}
       ${field('Minutes', `delays.${i}.minutes`, r.minutes, 'number', 'min="0"')}
       ${field('Comment', `delays.${i}.comment`, r.comment)}
-      ${del('delays', i)}</div>`).join('') : empty('No delays logged.');
+      ${del('delays', i)}</div>`).join('');
+  $('delayList').innerHTML = (rows || empty('No delays logged.')) + '<button type="button" class="add" data-add="delays">Add delay</button>';
 }
 function renderDrill() {
   $('drillList').innerHTML = report.drill.length ? report.drill.map((r, i) => `<div class="row">
@@ -203,6 +290,7 @@ function renderHandover() {
     field('For the next shift', 'handover.next', h.next, 'textarea', 'placeholder="Where each digger is, what is set up, what to watch for"');
 }
 function renderSetup() {
+  $('captureBody').innerHTML = Object.entries(DATASETS).map(([k, l]) => select(l, `@settings.capture.${k}`, settings.capture[k], CAPTURE)).join('');
   $('settingsBody').innerHTML = field('Site name', '@settings.site', settings.site, 'text', 'placeholder="e.g. Iron Wattle"') +
     field('Shift length (hours)', '@settings.shiftHours', settings.shiftHours, 'number', 'min="1" max="24"') +
     field('BCM target per shift', '@settings.bcmTarget', settings.bcmTarget, 'number', 'min="0"') +
@@ -227,6 +315,7 @@ function renderSetup() {
     : empty('No crews yet.');
   $('truckList').innerHTML = settings.trucks.map((r, i) => `<div class="row">
       ${field('Truck type', `@settings.trucks.${i}.type`, r.type)}
+      ${select('Material', `@settings.trucks.${i}.material`, r.material || '', settings.materials.map(m => m.name).filter(Boolean), 'All materials')}
       ${field('BCM per load', `@settings.trucks.${i}.bcm`, r.bcm, 'number', 'min="0"')}
       ${del('@settings.trucks', i)}</div>`).join('');
   $('materialList').innerHTML = settings.materials.map((r, i) => `<div class="row">
@@ -252,43 +341,78 @@ function rerenderEverything() { renderAll(); if (!$('setupView').hidden) renderS
 
 /* ---------- live totals ---------- */
 function update() {
-  const c = calc();
+  const c = calc(), issues = validate(c);
   const setOut = (k, v) => { const o = document.querySelector(`[data-c="${k}"]`); if (o) o.textContent = v; };
-  c.prod.forEach((p, i) => { setOut(`p${i}bcm`, fmt(p.bcm)); setOut(`p${i}t`, fmt(p.t)); });
+  c.prod.forEach((p, i) => { setOut(`p${i}bcm`, fmtN(p.bcm)); setOut(`p${i}t`, fmtN(p.t)); });
   c.equip.forEach((e, i) => {
-    setOut(`e${i}op`, fmt(e.op, 1)); setOut(`e${i}av`, pct(e.avail)); setOut(`e${i}ut`, pct(e.util));
-    const end = $(`f-equipment-${i}-smuEnd`); if (end) end.classList.toggle('bad', e.smuBad || e.overHours);
+    setOut(`e${i}op`, fmtN(e.op, 1)); setOut(`e${i}av`, pct(e.avail)); setOut(`e${i}ut`, pct(e.util));
+    for (const k of ['smuEnd', 'opHrs', 'downHrs']) { const el = $(`f-equipment-${i}-${k}`); if (el) el.classList.toggle('bad', issues.units.has(i)); }
+    const u = $(`f-equipment-${i}-unit`); if (u) u.classList.toggle('bad', issues.dupes.has(i));
   });
-  c.drill.forEach((d, i) => setOut(`d${i}mph`, isFinite(d.mph) ? fmt(d.mph, 1) : '–'));
+  report.delays.forEach((r, i) => { const el = $(`f-delays-${i}-start`); if (el) el.classList.toggle('bad', issues.overlaps.has(i)); });
+  c.drill.forEach((d, i) => setOut(`d${i}mph`, fmtN(d.mph, 1)));
 
-  const share = c.target ? c.bcm / c.target : NaN;
+  const est = c.ps === 'manual' || c.ps === 'fallback', none = c.ps === 'none';
+  const share = c.target && c.bcm != null ? c.bcm / c.target : null;
   $('kpis').innerHTML = `
-    <div class="kpi main"><span>BCM moved${c.target ? ` · target ${fmt(c.target)}` : ''}</span><b>${fmt(c.bcm)}</b>
-      ${c.target ? `<div class="meter" role="img" aria-label="${pct(share)} of target"><i style="width:${Math.min(100, share * 100)}%"></i></div><span>${pct(share)} of target</span>` : '<span>Set a target in Site settings to track progress</span>'}</div>
-    <div class="kpi"><span>Truck loads</span><b>${fmt(c.loads)}</b></div>
-    <div class="kpi"><span>Tonnes</span><b>${fmt(c.tonnes)}</b></div>
-    <div class="kpi"><span>Metres drilled</span><b>${fmt(c.metres)}</b></div>
+    <div class="kpi main"><span>${none ? 'BCM moved · not captured here' : `${est ? 'Estimated BCM' : 'BCM reported by FMS'}${c.target ? ` · target ${fmt(c.target)}` : ''}`}</span><b>${fmtN(c.bcm)}</b>
+      ${!none && c.target ? `<div class="meter" role="img" aria-label="${pct(share)} of target"><i style="width:${Math.min(100, (share || 0) * 100)}%"></i></div><span>${share != null ? pct(share) + ' of target' : 'No loads yet'}</span>` : !none ? '<span>Set a target in Site setup to track progress</span>' : ''}</div>
+    <div class="kpi"><span>Truck loads</span><b>${fmtN(c.loads)}</b></div>
+    <div class="kpi"><span>${est ? 'Est. tonnes' : 'Tonnes'}</span><b>${fmtN(c.tonnes)}</b></div>
+    <div class="kpi"><span>Metres drilled</span><b>${fmtN(c.metres)}</b></div>
     <div class="kpi"><span>Availability</span><b>${pct(c.avail)}</b></div>
     <div class="kpi"><span>Utilisation</span><b>${pct(c.util)}</b></div>
     <div class="kpi"><span>Safety items</span><b>${c.safety}</b></div>`;
-  $('barStats').innerHTML = `<span>BCM <b>${fmt(c.bcm)}</b></span><span>Loads <b>${fmt(c.loads)}</b></span><span>Tonnes <b>${fmt(c.tonnes)}</b></span><span>Metres <b>${fmt(c.metres)}</b></span>`;
+  $('barStats').innerHTML = `<span>${est ? 'Est. BCM' : 'BCM'} <b>${fmtN(c.bcm)}</b></span><span>Loads <b>${fmtN(c.loads)}</b></span><span>Tonnes <b>${fmtN(c.tonnes)}</b></span><span>Metres <b>${fmtN(c.metres)}</b></span>`;
   const d = report.details;
   $('headline').textContent = [settings.site, d.pit, d.date && new Date(d.date + 'T00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }), d.shift && d.shift + ' shift'].filter(Boolean).join(' · ') || 'New report';
-  renderChecks(c);
+  $('reportId').innerHTML = `Report <b>${esc(report.id)}</b> · ${report.revision ? `revision ${report.revision}, last exported ${new Date(report.exportedAt).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. The next export is revision ${report.revision + 1}.` : 'not exported yet. The first export is revision 1.'}`;
+  renderChecks(c, issues);
 }
-function problems(c = calc()) {
+
+// checks that flag figures that don't add up, without changing them
+function validate(c = calc()) {
+  const list = [], units = new Set(), dupes = new Set(), overlaps = new Set(), H = c.H;
+  const name = e => e.unit || 'A unit';
+  const seen = {};
+  c.equip.forEach((e, i) => { const k = (e.unit || '').trim().toUpperCase(); if (!k) return; (seen[k] = seen[k] || []).push(i); });
+  Object.values(seen).filter(a => a.length > 1).forEach(a => { a.forEach(i => dupes.add(i)); list.push(`${c.equip[a[0]].unit} is listed ${a.length} times on the equipment list.`); });
+  c.equip.forEach((e, i) => {
+    if (e.op != null && e.op < 0) { units.add(i); list.push(`${name(e)}: SMU end is lower than SMU start (${fmtN(e.op, 1)} hrs).`); }
+    if (e.down != null && e.down > H) { units.add(i); list.push(`${name(e)}: ${fmtN(e.down, 1)} hrs of down time is more than the ${H} hr shift.`); }
+    if (e.op != null && e.op >= 0 && e.availHrs != null && e.availHrs >= 0 && e.op > e.availHrs + 0.05) { units.add(i); list.push(`${name(e)}: ${fmtN(e.op, 1)} operating hrs is more than the ${fmtN(e.availHrs, 1)} hrs it was available.`); }
+    else if (e.op != null && e.availHrs == null && e.op > H + 0.05) { units.add(i); list.push(`${name(e)}: ${fmtN(e.op, 1)} operating hrs is more than the ${H} hr shift.`); }
+    if (e.op != null && e.down != null && e.standby != null && e.op >= 0 && e.op + e.down + e.standby > H + 0.05) { units.add(i); list.push(`${name(e)}: operating, down and standby hours add up to ${fmtN(e.op + e.down + e.standby, 1)}, more than the ${H} hr shift.`); }
+  });
+  if (c.ds !== 'none') {
+    const byUnit = {};
+    report.delays.forEach((d, i) => { const s0 = minsFromStart(d.start), m = val(d.minutes); if (!d.unit || s0 == null || m == null) return; (byUnit[d.unit] = byUnit[d.unit] || []).push({ i, a: s0, b: s0 + m }); });
+    Object.entries(byUnit).forEach(([u, arr]) => {
+      arr.sort((x, y) => x.a - y.a);
+      for (let k = 1; k < arr.length; k++) if (arr[k].a < arr[k - 1].b) { overlaps.add(arr[k].i); overlaps.add(arr[k - 1].i); list.push(`${u}: two delays overlap, starting ${report.delays[arr[k - 1].i].start} and ${report.delays[arr[k].i].start}.`); }
+    });
+    report.delays.forEach((d, i) => { if (d.unit && c.es !== 'none' && report.equipment.length && !report.equipment.some(e => e.unit === d.unit)) list.push(`Delay ${i + 1} is for ${d.unit}, which isn't on the equipment list.`); if (val(d.minutes) != null && val(d.minutes) > H * 60) list.push(`Delay ${i + 1} is longer than the shift.`); });
+  }
+  return { list, units, dupes, overlaps };
+}
+function problems(c = calc(), issues = validate(c)) {
   const p = [], d = report.details;
   if (!d.date) p.push('Add the shift date.');
   if (!d.supervisor.trim()) p.push('Add the supervisor name.');
   if (!report.safety.prestart) p.push('Tick the pre-start box, or note why it was missed.');
-  if (!c.prod.length) p.push('No production lines yet.');
-  c.prod.forEach((r, i) => { if (num(r.loads) > 0 && !r.truck) p.push(`Load line ${i + 1} needs a truck type.`); if (num(r.loads) > 0 && !r.material) p.push(`Load line ${i + 1} needs a material.`); });
-  c.equip.forEach(e => { if (e.smuBad) p.push(`${e.unit || 'A unit'}: SMU end is lower than SMU start.`); else if (e.overHours) p.push(`${e.unit || 'A unit'}: more operating hours than the shift length.`); });
-  report.delays.forEach((r, i) => { if (!r.unit) p.push(`Delay ${i + 1} needs a unit.`); });
-  return p;
+  if (c.ps !== 'none' && !c.prod.length) p.push('No production lines yet.');
+  c.prod.forEach((r, i) => {
+    if (c.ps === 'fms') { if (r.bcm == null && r.t == null) p.push(`Production line ${i + 1} has no reported BCM or tonnes.`); return; }
+    if (val(r.loads) == null) return;
+    if (!r.truck) p.push(`Load line ${i + 1} needs a truck type.`);
+    if (!r.material) p.push(`Load line ${i + 1} needs a material.`);
+    if (r.truck && r.material && r.bcmPer == null) p.push(`There's no truck factor for a ${r.truck} carrying ${r.material}. Add one in Site setup.`);
+    if (r.material && r.sg == null) p.push(`There's no bank density for ${r.material}, so its tonnes are left blank.`);
+  });
+  return p.concat(issues.list);
 }
-function renderChecks(c) {
-  const p = problems(c);
+function renderChecks(c, issues) {
+  const p = problems(c, issues);
   $('checks').innerHTML = p.length ? p.map(t => `<div class="warn">${esc(t)}</div>`).join('') + '<div class="tiny muted">You can still export with these open.</div>'
     : '<div class="ok">Everything needed is filled in.</div>';
 }
@@ -333,19 +457,22 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const p = e.target.dataset?.p; if (!p) return;
+  // older browsers send no input event for ticks and dropdowns
+  setPath(p, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
   if (/^equipment\.\d+\.(unit|type)$/.test(p)) { renderProduction(); renderEquipment(); update(); }
   if (p === 'details.crew') { applyCrew(); renderAll(); save(); }
   if (/^personnel\.\d+\.present$/.test(p)) { renderCrew(); renderEquipment(); update(); }
   if (p.startsWith('@settings.')) { renderAll(); setupKpis(); }
+  if (p.startsWith('fallback.')) { renderAll(); save(); }
 });
 
 const ROW = {
   'safety': () => ({ type: 'Hazard', time: '', desc: '', action: '', reported: '' }),
-  'production': () => ({ digger: '', material: '', source: '', dest: '', truck: settings.trucks[0]?.type || '', loads: '' }),
-  'equipment': () => ({ unit: '', type: 'Truck', operator: '', smuStart: '', smuEnd: '' }),
+  'production': () => ({ digger: '', material: '', source: '', dest: '', truck: settings.trucks[0]?.type || '', loads: '', bcm: '', tonnes: '' }),
+  'equipment': () => ({ unit: '', type: 'Truck', operator: '', smuStart: '', smuEnd: '', opHrs: '', downHrs: '', standbyHrs: '' }),
   'delays': () => ({ unit: '', code: 'BD', start: '', minutes: '', comment: '' }),
   'drill': () => ({ rig: '', pattern: '', holes: '', metres: '', hours: '' }),
-  'trucks': () => ({ type: '', bcm: '' }),
+  'trucks': () => ({ type: '', material: '', bcm: '' }),
   'materials': () => ({ name: '', sg: '' }),
   'pits': () => ({ name: '' }),
   'fleet': () => ({ unit: '', type: 'Truck', model: '' }),
@@ -382,9 +509,9 @@ $('btnNext').onclick = async () => {
   const next = new Date((d.date || today()) + 'T00:00');
   if (d.shift === 'Night') next.setDate(next.getDate() + 1);
   n.details = { ...d, date: `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`, shift: d.shift === 'Day' ? 'Night' : 'Day', start: d.end, end: d.start };
-  n.equipment = old.equipment.map(e => ({ ...e, smuStart: e.smuEnd, smuEnd: '' }));
+  n.equipment = old.equipment.map(e => ({ ...e, smuStart: e.smuEnd, smuEnd: '', opHrs: '', downHrs: '', standbyHrs: '' }));
   n.personnel = old.personnel.map(x => ({ ...x, present: true }));
-  n.production = old.production.map(p => ({ ...p, loads: '' }));
+  n.production = old.production.map(p => ({ ...p, loads: '', bcm: '', tonnes: '' }));
   n.drill = old.drill.map(r => ({ ...r, holes: '', metres: '', hours: '' }));
   report = n; renderAll(); save(); scrollTo({ top: 0 });
 };
@@ -456,8 +583,55 @@ function demoSetup() {
   });
 }
 
+/* ---------- FMS import (CSV) ---------- */
+function parseCsv(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',' || ch === ';' || ch === '\t') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(x => x.trim())).filter(r => r.some(Boolean));
+}
+const COLS = {
+  production: { digger: /^(excavator|loader|digger|loading unit|loader id|unit)$/, material: /^(material|material type)$/, source: /^(source|block|from|origin)$/, dest: /^(destination|dest|to|dump|dump location)$/, loads: /^(loads|trips|load count|truck loads)$/, bcm: /^(bcm|volume|bcm moved|bank volume)$/, tonnes: /^(tonnes|tons|t|payload|tonnage)$/ },
+  equipment: { unit: /^(unit|equipment|equipment id|machine|asset)$/, type: /^(type|class|equipment type)$/, operator: /^(operator|operator name)$/, opHrs: /^(operating|operating hrs|operating hours|op hrs|run hours|working hours)$/, downHrs: /^(down|down hrs|down hours|downtime|breakdown hours)$/, standbyHrs: /^(standby|standby hrs|standby hours|idle|idle hours)$/ },
+  delays: { unit: /^(unit|equipment|equipment id|machine|asset)$/, code: /^(code|delay code|reason code)$/, start: /^(start|start time|time)$/, minutes: /^(minutes|duration|duration min|duration mins|mins)$/, hours: /^(hours|duration hrs|duration hours)$/, comment: /^(comment|comments|notes|description|reason)$/ },
+};
+document.addEventListener('change', async e => {
+  const ds = e.target.dataset?.import; if (!ds) return;
+  const file = e.target.files?.[0]; e.target.value = '';
+  if (!file) return;
+  const say = t => { const el = $(`msg-${ds}`); if (el) el.textContent = t; };
+  try {
+    const rows = parseCsv(await file.text());
+    if (rows.length < 2) throw new Error('it has no rows under the headings');
+    const head = rows[0].map(h => h.toLowerCase().replace(/[()]/g, '').replace(/\s+/g, ' ').trim());
+    const map = {}; Object.entries(COLS[ds]).forEach(([k, re]) => { const j = head.findIndex(h => re.test(h)); if (j >= 0) map[k] = j; });
+    const need = { production: ['digger'], equipment: ['unit'], delays: ['unit'] }[ds];
+    if (need.some(k => map[k] == null)) throw new Error(`no ${need.join(' or ')} column was found`);
+    const get = (r, k) => map[k] != null ? (r[map[k]] || '') : '';
+    let items = rows.slice(1).map(r => {
+      if (ds === 'production') return { ...ROW.production(), truck: '', digger: get(r, 'digger'), material: get(r, 'material'), source: get(r, 'source'), dest: get(r, 'dest'), loads: get(r, 'loads'), bcm: get(r, 'bcm'), tonnes: get(r, 'tonnes') };
+      if (ds === 'equipment') return { ...ROW.equipment(), unit: get(r, 'unit'), type: EQUIP_TYPES.find(t => t.toLowerCase() === get(r, 'type').toLowerCase()) || (get(r, 'type') ? 'Other' : 'Truck'), operator: get(r, 'operator'), opHrs: get(r, 'opHrs'), downHrs: get(r, 'downHrs'), standbyHrs: get(r, 'standbyHrs') };
+      const mins = get(r, 'minutes') || (has(get(r, 'hours')) ? String(Math.round(parseFloat(get(r, 'hours')) * 60)) : '');
+      const code = get(r, 'code').toUpperCase();
+      return { unit: get(r, 'unit'), code: DELAY_CODES.some(c => c[0] === code) ? code : 'OT', start: get(r, 'start').slice(0, 5), minutes: mins, comment: [DELAY_CODES.some(c => c[0] === code) ? '' : get(r, 'code'), get(r, 'comment')].filter(Boolean).join(' · ') };
+    }).filter(x => ds === 'production' ? x.digger : x.unit);
+    const list = ds === 'equipment' ? 'equipment' : ds;
+    if (report[list].length && !await ask(`Replace the ${report[list].length} ${DATASETS[ds].toLowerCase()} lines on screen with the ${items.length} from this file?`)) return;
+    report[list] = items;
+    renderAll(); save();
+    say(`Imported ${items.length} ${DATASETS[ds].toLowerCase()} lines from the FMS export. They're marked as reported by FMS.`);
+  } catch (err) { say(`That file couldn't be imported (${err.message || err}). It needs a heading row, for example ${ { production: 'Excavator, Material, Loads, BCM, Tonnes', equipment: 'Unit, Type, Operating hrs, Down hrs, Standby hrs', delays: 'Unit, Code, Start, Minutes, Comment' }[ds] }.`); }
+});
+
 /* expose for export.js */
-window.Shift = { get report() { return report; }, get settings() { return settings; }, defaultSettings, calc, problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
+window.Shift = { get report() { return report; }, get settings() { return settings; }, defaultSettings, calc, validate, src, srcLabel, SOURCE_LABEL, DATASETS, val, save: () => save(), refresh: () => update(), problems, delayCat, delayName, DELAY_CODES, fmt, pct, num };
 
 /* ---------- sample shift (synthetic) ---------- */
 window.ShiftSample = () => {
@@ -529,6 +703,8 @@ $('reportUpload').addEventListener('change', async e => {
     if ((report.production.length || report.handover.notes) && !await ask('Replace the report on screen with the one in this file? Export the current one first if you need it.')) return;
     report = Object.assign(blank(), saved.report);
     if (saved.settings && !hasSetup()) settings = Object.assign(defaultSettings(), saved.settings);
+    report.fallback = Object.assign({ production: false, equipment: false, delays: false }, report.fallback);
+    settings.capture = Object.assign({ production: 'manual', equipment: 'manual', delays: 'manual' }, settings.capture);
     $('resumeBanner').hidden = true;
     renderAll(); save();
     msg.textContent = `Opened the ${report.details.shift || ''} shift report for ${report.details.date || 'an undated shift'}. Carry on where it left off.`;

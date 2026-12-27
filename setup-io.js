@@ -2,11 +2,13 @@
    and read one back. The workbook is plain enough to edit straight in Excel. */
 {
 const HEAD = 'FF1C2340';
+const CAP = { manual: 'Manual', fms: 'FMS', none: 'Not captured' };
+const capOf = v => /fms|fleet/i.test(v) ? 'fms' : /not|none|skip/i.test(v) ? 'none' : 'manual';
 const SHEETS = {
   Pits: ['Pit or area'],
   Fleet: ['Unit', 'Type', 'Make and model'],
   Crews: ['Crew', 'Name', 'Role'],
-  Trucks: ['Truck type', 'BCM per load'],
+  Trucks: ['Truck type', 'Material', 'BCM per load'],
   Materials: ['Material', 'Density (t per BCM)'],
 };
 
@@ -25,18 +27,20 @@ async function save(st) {
   const site = sheet(wb, 'Site', ['Setting', 'Value'], [
     ['Site name', st.site || ''], ['Shift length (hours)', Number(st.shiftHours) || 12],
     ['BCM target per shift', Number(st.bcmTarget) || 0], ['Send reports to (email)', st.email || ''],
+    ['Production capture', CAP[st.capture?.production] || 'Manual'], ['Equipment hours capture', CAP[st.capture?.equipment] || 'Manual'], ['Delays capture', CAP[st.capture?.delays] || 'Manual'],
   ], [26, 40]);
   site.getCell('D1').value = 'How to use this file';
   site.getCell('D1').font = { bold: true };
   ['Upload it in the Shift report app (Site setup or the banner on the report) to load this site.',
    'You can edit any tab here in Excel. Keep the headings in row 1 as they are.',
-   'On Crews, put one person per row with their crew name in the first column.']
+   'On Crews, put one person per row with their crew name in the first column.',
+   'Capture can be Manual, FMS or Not captured. On Trucks, leave Material blank for a factor that covers all materials.']
     .forEach((t, i) => { site.getCell(2 + i, 4).value = t; });
   site.getColumn(4).width = 90;
   sheet(wb, 'Pits', SHEETS.Pits, st.pits.filter(x => x.name).map(x => [x.name]), [28]);
   sheet(wb, 'Fleet', SHEETS.Fleet, st.fleet.filter(x => x.unit).map(x => [x.unit, x.type || '', x.model || '']), [12, 16, 26]);
   sheet(wb, 'Crews', SHEETS.Crews, st.crews.flatMap(c => c.people.filter(p => p.name).map(p => [c.name, p.name, p.role || ''])), [14, 24, 24]);
-  sheet(wb, 'Trucks', SHEETS.Trucks, st.trucks.filter(x => x.type).map(x => [x.type, Number(x.bcm) || 0]), [18, 14]);
+  sheet(wb, 'Trucks', SHEETS.Trucks, st.trucks.filter(x => x.type).map(x => [x.type, x.material || '', has(x.bcm) ? Number(x.bcm) : null]), [18, 16, 14]);
   sheet(wb, 'Materials', SHEETS.Materials, st.materials.filter(x => x.name).map(x => [x.name, Number(x.sg) || 0]), [18, 20]);
   const buf = await wb.xlsx.writeBuffer();
   const name = `Site setup - ${(st.site || 'My site').replace(/[\\/:*?"<>|]+/g, '').trim()}.xlsx`;
@@ -45,6 +49,7 @@ async function save(st) {
 }
 
 const text = c => String(c?.text ?? '').trim();
+const has = v => v !== '' && v != null && isFinite(parseFloat(v));
 function rowsOf(wb, name) {
   const ws = wb.worksheets.find(w => w.name.trim().toLowerCase() === name.toLowerCase());
   if (!ws) return [];
@@ -63,6 +68,9 @@ async function read(file) {
   rowsOf(wb, 'Site').forEach(([k, v]) => {
     const key = k.toLowerCase();
     if (key.startsWith('site')) st.site = v;
+    else if (key.startsWith('production')) st.capture.production = capOf(v);
+    else if (key.startsWith('equipment')) st.capture.equipment = capOf(v);
+    else if (key.startsWith('delay')) st.capture.delays = capOf(v);
     else if (key.startsWith('shift')) st.shiftHours = parseFloat(v) || 12;
     else if (key.startsWith('bcm')) st.bcmTarget = parseFloat(v) || 0;
     else if (key.includes('email')) st.email = v;
@@ -77,7 +85,8 @@ async function read(file) {
     c.people.push({ name, role });
   });
   st.crews = crews;
-  const trucks = rowsOf(wb, 'Trucks').map(([type, bcm]) => ({ type, bcm: parseFloat(bcm) || 0 })).filter(x => x.type);
+  const tHead = (wb.worksheets.find(w => w.name.trim().toLowerCase() === 'trucks')?.getRow(1).getCell(2).text || '').toLowerCase();
+  const trucks = rowsOf(wb, 'Trucks').map(r => tHead.startsWith('material') ? { type: r[0], material: r[1], bcm: has(r[2]) ? parseFloat(r[2]) : '' } : { type: r[0], material: '', bcm: has(r[1]) ? parseFloat(r[1]) : '' }).filter(x => x.type);
   if (trucks.length) st.trucks = trucks;
   const mats = rowsOf(wb, 'Materials').map(([name, sg]) => ({ name, sg: parseFloat(sg) || 0 })).filter(x => x.name);
   if (mats.length) st.materials = mats;

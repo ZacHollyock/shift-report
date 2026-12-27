@@ -12,8 +12,8 @@ let dl = null;
 window.claude?.use?.('downloads').then(d => { dl = d; }).catch(() => {});
 
 const fileName = () => {
-  const r = S.report.details, site = S.settings.site;
-  const parts = ['Shift Report', r.date || 'undated', `${r.shift || ''} Shift`.trim(), r.pit, site].filter(Boolean);
+  const R = S.report, r = R.details, site = S.settings.site;
+  const parts = ['Shift Report', r.date || 'undated', `${r.shift || ''} Shift`.trim(), r.pit, site, `rev ${R.revision}`].filter(Boolean);
   return parts.join(' - ').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ') + '.xlsx';
 };
 
@@ -30,71 +30,109 @@ function header(ws, row, labels) {
 function body(ws, from, to, cols) {
   for (let r = from; r <= to; r++) for (let c = 1; c <= cols; c++) ws.getCell(r, c).border = border;
 }
-function title(ws, text, sub) {
+function title(ws, text, sub, source) {
   ws.getCell('A1').value = text;
   ws.getCell('A1').font = { bold: true, size: 16, color: { argb: HEAD } };
   ws.getCell('A2').value = sub;
   ws.getCell('A2').font = { color: { argb: 'FF4F5A66' } };
+  if (source) { ws.getCell('A3').value = `Source: ${source}`; ws.getCell('A3').font = { bold: true, color: { argb: SEAL } }; }
 }
 const n = v => (v === '' || v == null || !isFinite(parseFloat(v))) ? null : parseFloat(v);
-const f = (formula, result) => ({ formula, result: Number.isFinite(result) ? result : undefined });
+const ok = v => v != null && Number.isFinite(v);
+// a formula with its cached result; blank results stay blank
+const f = (formula, result) => ({ formula, result: ok(result) ? result : '' });
+const sumF = (col, a, b) => `IF(COUNT(${col}${a}:${col}${b})=0,"",SUM(${col}${a}:${col}${b}))`;
+const fmtN = v => (v != null && Number.isFinite(v)) ? S.fmt(v) : 'not recorded';
 const totalRow = (ws, row) => { ws.getRow(row).font = { bold: true }; ws.getRow(row).eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: PAPER } }; }); };
+const skipNote = (ws, cell, text) => { ws.getCell(cell).value = text; ws.getCell(cell).font = { italic: true, color: { argb: 'FF4F5A66' } }; };
+const r2 = v => ok(v) ? Math.round(v * 100) / 100 : null;
+const r4 = v => ok(v) ? Math.round(v * 10000) / 10000 : null;
 
 async function build() {
-  const R = S.report, ST = S.settings, c = S.calc(), d = R.details;
+  const R = S.report, ST = S.settings, c = S.calc(), d = R.details, issues = S.validate(c);
+  const label = ds => S.srcLabel(ds);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Shift report'; wb.created = new Date();
   wb.calcProperties.fullCalcOnLoad = true;
-  const sub = [ST.site, d.pit, d.date, `${d.shift} shift`, d.supervisor && `Supervisor: ${d.supervisor}`].filter(Boolean).join('  ·  ');
+  const sub = [ST.site, d.pit, d.date, `${d.shift} shift`, d.supervisor && `Supervisor: ${d.supervisor}`, `${R.id} rev ${R.revision}`].filter(Boolean).join('  ·  ');
+  const est = c.ps === 'manual' || c.ps === 'fallback';
 
   /* ---- Production ---- */
   const wp = wb.addWorksheet('Production', { views: [{ state: 'frozen', ySplit: 4 }] });
-  title(wp, 'Production', sub);
-  header(wp, 4, ['Excavator', 'Material', 'Source', 'Destination', 'Truck type', 'Loads', 'BCM per load', 'BCM', 'Density (t/BCM)', 'Tonnes']);
-  c.prod.forEach((p, i) => {
-    const r = 5 + i;
-    wp.getRow(r).values = [p.digger, p.material, p.source, p.dest, p.truck, n(p.loads), p.bcmPer || null, f(`F${r}*G${r}`, p.bcm), p.sg || null, f(`H${r}*I${r}`, p.t)];
-  });
-  const pEnd = 4 + Math.max(c.prod.length, 1), pTot = pEnd + 1;
-  wp.getRow(pTot).values = ['Total', null, null, null, null, f(`SUM(F5:F${pEnd})`, c.loads), null, f(`SUM(H5:H${pEnd})`, c.bcm), null, f(`SUM(J5:J${pEnd})`, c.tonnes)];
-  totalRow(wp, pTot); body(wp, 5, pTot, 10);
-  ['F', 'H', 'J'].forEach(k => wp.getColumn(k).numFmt = '#,##0');
-  wp.getColumn('G').numFmt = '0.0'; wp.getColumn('I').numFmt = '0.00';
-  [12, 12, 14, 20, 12, 9, 12, 11, 14, 11].forEach((w, i) => wp.getColumn(i + 1).width = w);
+  title(wp, 'Production', sub, label('production'));
+  let pTot = null;
+  if (c.ps === 'none') {
+    skipNote(wp, 'A5', 'Production is not captured in this report. It is recorded in another system at this site.');
+  } else if (c.ps === 'fms') {
+    header(wp, 4, ['Excavator', 'Material', 'Source', 'Destination', 'Loads', 'BCM (reported)', 'Tonnes (reported)']);
+    c.prod.forEach((p, i) => { wp.getRow(5 + i).values = [p.digger, p.material, p.source, p.dest, n(p.loads), p.bcm, p.t]; });
+    const pEnd = 4 + Math.max(c.prod.length, 1); pTot = pEnd + 1;
+    wp.getRow(pTot).values = ['Total', null, null, null, f(sumF('E', 5, pEnd), c.loads), f(sumF('F', 5, pEnd), c.bcm), f(sumF('G', 5, pEnd), c.tonnes)];
+    totalRow(wp, pTot); body(wp, 5, pTot, 7);
+    ['E', 'F', 'G'].forEach(k => wp.getColumn(k).numFmt = '#,##0');
+    [12, 12, 14, 20, 9, 15, 16].forEach((w, i) => wp.getColumn(i + 1).width = w);
+  } else {
+    header(wp, 4, ['Excavator', 'Material', 'Source', 'Destination', 'Truck type', 'Loads', 'Truck factor (BCM/load)', 'Est. BCM', 'Bank density (t/BCM)', 'Est. tonnes']);
+    c.prod.forEach((p, i) => {
+      const r = 5 + i;
+      wp.getRow(r).values = [p.digger, p.material, p.source, p.dest, p.truck, n(p.loads), p.bcmPer, f(`IF(OR(F${r}="",G${r}=""),"",F${r}*G${r})`, p.bcm), p.sg, f(`IF(OR(H${r}="",I${r}=""),"",H${r}*I${r})`, p.t)];
+    });
+    const pEnd = 4 + Math.max(c.prod.length, 1); pTot = pEnd + 1;
+    wp.getRow(pTot).values = ['Total', null, null, null, null, f(sumF('F', 5, pEnd), c.loads), null, f(sumF('H', 5, pEnd), c.bcm), null, f(sumF('J', 5, pEnd), c.tonnes)];
+    totalRow(wp, pTot); body(wp, 5, pTot, 10);
+    ['F', 'H', 'J'].forEach(k => wp.getColumn(k).numFmt = '#,##0');
+    wp.getColumn('G').numFmt = '0.0'; wp.getColumn('I').numFmt = '0.00';
+    [12, 12, 14, 20, 12, 9, 14, 11, 14, 11].forEach((w, i) => wp.getColumn(i + 1).width = w);
+    skipNote(wp, `A${pTot + 2}`, 'BCM here is estimated from site truck factors, not measured or reconciled to survey.');
+  }
+  const bcmCol = c.ps === 'fms' ? 'F' : 'H', tCol = c.ps === 'fms' ? 'G' : 'J', loadCol = c.ps === 'fms' ? 'E' : 'F';
 
   /* ---- Delays (before Equipment, which references it) ---- */
   const wd = wb.addWorksheet('Delays', { views: [{ state: 'frozen', ySplit: 4 }] });
-  title(wd, 'Delays and breakdowns', sub);
-  header(wd, 4, ['Unit', 'Code', 'Description', 'Category', 'Start', 'Minutes', 'Comment']);
-  R.delays.forEach((x, i) => { wd.getRow(5 + i).values = [x.unit, x.code, S.delayName(x.code), S.delayCat(x.code), x.start, n(x.minutes), x.comment]; });
-  const dEnd = 4 + Math.max(R.delays.length, 1), dTot = dEnd + 1;
-  const dMins = R.delays.reduce((a, x) => a + S.num(x.minutes), 0);
-  wd.getRow(dTot).values = ['Total', null, null, null, null, f(`SUM(F5:F${dEnd})`, dMins), null];
-  totalRow(wd, dTot); body(wd, 5, dTot, 7);
-  [10, 7, 24, 10, 8, 9, 46].forEach((w, i) => wd.getColumn(i + 1).width = w);
-  wd.getColumn('G').alignment = { wrapText: true, vertical: 'top' };
+  title(wd, 'Delays and breakdowns', sub, label('delays'));
+  let dEnd = 5, dTot = null;
+  const dMins = c.ds === 'none' ? null : (R.delays.length ? R.delays.reduce((a, x) => a + S.num(x.minutes), 0) : null);
+  if (c.ds === 'none') skipNote(wd, 'A5', 'Delays are not captured in this report. They are recorded in another system at this site.');
+  else {
+    header(wd, 4, ['Unit', 'Code', 'Description', 'Category', 'Start', 'Minutes', 'Comment']);
+    R.delays.forEach((x, i) => { wd.getRow(5 + i).values = [x.unit, x.code, S.delayName(x.code), S.delayCat(x.code), x.start, n(x.minutes), x.comment]; });
+    dEnd = 4 + Math.max(R.delays.length, 1); dTot = dEnd + 1;
+    wd.getRow(dTot).values = ['Total', null, null, null, null, f(sumF('F', 5, dEnd), dMins), null];
+    totalRow(wd, dTot); body(wd, 5, dTot, 7);
+    [10, 7, 24, 10, 8, 9, 46].forEach((w, i) => wd.getColumn(i + 1).width = w);
+    wd.getColumn('G').alignment = { wrapText: true, vertical: 'top' };
+  }
 
   /* ---- Equipment ---- */
   const we = wb.addWorksheet('Equipment', { views: [{ state: 'frozen', ySplit: 5 }] });
-  title(we, 'Equipment hours, availability and utilisation', sub);
-  we.getCell('A3').value = 'Shift length (hrs)'; we.getCell('B3').value = c.H; we.getCell('B3').font = { bold: true };
-  header(we, 5, ['Unit', 'Type', 'Operator', 'SMU start', 'SMU end', 'Operating hrs', 'Down hrs', 'Standby hrs', 'Availability', 'Utilisation']);
-  c.equip.forEach((e, i) => {
-    const r = 6 + i, dr = `Delays!$A$5:$A$${dEnd}`, cat = `Delays!$D$5:$D$${dEnd}`, mins = `Delays!$F$5:$F$${dEnd}`;
-    we.getRow(r).values = [e.unit, e.type, e.operator, n(e.smuStart), n(e.smuEnd),
-      f(`MAX(0,E${r}-D${r})`, e.op),
-      f(`SUMIFS(${mins},${dr},A${r},${cat},"Down")/60`, e.down),
-      f(`SUMIFS(${mins},${dr},A${r},${cat},"Standby")/60`, e.standby),
-      f(`($B$3-G${r})/$B$3`, e.avail),
-      f(`IF($B$3-G${r}>0,F${r}/($B$3-G${r}),"")`, e.util)];
-  });
-  const eEnd = 5 + Math.max(c.equip.length, 1), eTot = eEnd + 1;
-  we.getRow(eTot).values = ['Average', null, null, null, null, f(`SUM(F6:F${eEnd})`, c.equip.reduce((a, e) => a + e.op, 0)), f(`SUM(G6:G${eEnd})`, c.equip.reduce((a, e) => a + e.down, 0)), f(`SUM(H6:H${eEnd})`, c.equip.reduce((a, e) => a + e.standby, 0)), f(`IFERROR(AVERAGE(I6:I${eEnd}),"")`, c.avail), f(`IFERROR(AVERAGE(J6:J${eEnd}),"")`, c.util)];
-  totalRow(we, eTot); body(we, 6, eTot, 10);
-  ['D', 'E'].forEach(k => we.getColumn(k).numFmt = '#,##0.0');
-  ['F', 'G', 'H'].forEach(k => we.getColumn(k).numFmt = '0.0');
-  ['I', 'J'].forEach(k => we.getColumn(k).numFmt = '0%');
-  [10, 12, 14, 11, 11, 13, 10, 12, 12, 12].forEach((w, i) => we.getColumn(i + 1).width = w);
+  title(we, 'Equipment hours, availability and utilisation', sub, label('equipment'));
+  we.getCell('D3').value = 'Shift length (hrs)'; we.getCell('E3').value = c.H; we.getCell('E3').font = { bold: true };
+  let eTot = null;
+  if (c.es === 'none') skipNote(we, 'A6', 'Equipment hours are not captured in this report. They are recorded in another system at this site.');
+  else {
+    const fms = c.es === 'fms';
+    header(we, 5, ['Unit', 'Type', 'Operator', fms ? 'SMU start (not used)' : 'SMU start', fms ? 'SMU end (not used)' : 'SMU end', fms ? 'Operating hrs (FMS)' : 'Operating hrs', fms ? 'Down hrs (FMS)' : 'Down hrs', fms ? 'Standby hrs (FMS)' : 'Standby hrs', 'Availability', 'Utilisation']);
+    c.equip.forEach((e, i) => {
+      const r = 6 + i, dr = `Delays!$A$5:$A$${dEnd}`, cat = `Delays!$D$5:$D$${dEnd}`, mins = `Delays!$F$5:$F$${dEnd}`;
+      const op = fms ? e.op : f(`IF(OR(D${r}="",E${r}=""),"",E${r}-D${r})`, e.op);
+      const none = `AND(F${r}="",COUNTIF(${dr},A${r})=0)`;
+      const down = fms ? e.down : c.ds === 'none' ? null : f(`IF(${none},"",SUMIFS(${mins},${dr},A${r},${cat},"Down")/60)`, e.down);
+      const sb = fms ? e.standby : c.ds === 'none' ? null : f(`IF(${none},"",SUMIFS(${mins},${dr},A${r},${cat},"Standby")/60)`, e.standby);
+      we.getRow(r).values = [e.unit, e.type, e.operator, fms ? null : n(e.smuStart), fms ? null : n(e.smuEnd), op, down, sb,
+        f(`IF(G${r}="","",($E$3-G${r})/$E$3)`, e.avail), f(`IF(OR(F${r}="",G${r}="",$E$3-G${r}<=0),"",F${r}/($E$3-G${r}))`, e.util)];
+      if (issues.units.has(i) || issues.dupes.has(i)) we.getRow(r).getCell(1).font = { bold: true, color: { argb: SEAL } };
+    });
+    const eEnd = 5 + Math.max(c.equip.length, 1); eTot = eEnd + 1;
+    const sumOf = k => S.calc().equip.map(e => e[k]).filter(ok);
+    const sumV = a => a.length ? a.reduce((x, y) => x + y, 0) : null;
+    we.getRow(eTot).values = ['Total / average', null, null, null, null, f(sumF('F', 6, eEnd), sumV(sumOf('op'))), f(sumF('G', 6, eEnd), sumV(sumOf('down'))), f(sumF('H', 6, eEnd), sumV(sumOf('standby'))), f(`IFERROR(AVERAGE(I6:I${eEnd}),"")`, c.avail), f(`IFERROR(AVERAGE(J6:J${eEnd}),"")`, c.util)];
+    totalRow(we, eTot); body(we, 6, eTot, 10);
+    ['D', 'E'].forEach(k => we.getColumn(k).numFmt = '#,##0.0');
+    ['F', 'G', 'H'].forEach(k => we.getColumn(k).numFmt = '0.0');
+    ['I', 'J'].forEach(k => we.getColumn(k).numFmt = '0%');
+    [10, 12, 14, 12, 12, 14, 12, 13, 12, 12].forEach((w, i) => we.getColumn(i + 1).width = w);
+    if (c.ds === 'none' && !fms) skipNote(we, `A${eTot + 2}`, 'Delays are not captured, so down time, availability and utilisation are left blank.');
+  }
 
   /* ---- Safety ---- */
   const ws = wb.addWorksheet('Safety');
@@ -122,9 +160,9 @@ async function build() {
   const wdb = wb.addWorksheet('Drill & Blast');
   title(wdb, 'Drill and blast', sub);
   header(wdb, 4, ['Rig', 'Pattern', 'Holes', 'Metres', 'Drill hrs', 'Metres per hr']);
-  c.drill.forEach((x, i) => { const r = 5 + i; wdb.getRow(r).values = [x.rig, x.pattern, n(x.holes), n(x.metres), n(x.hours), f(`IF(E${r}>0,D${r}/E${r},"")`, x.mph)]; });
+  c.drill.forEach((x, i) => { const r = 5 + i; wdb.getRow(r).values = [x.rig, x.pattern, n(x.holes), n(x.metres), n(x.hours), f(`IF(OR(D${r}="",E${r}="",E${r}=0),"",D${r}/E${r})`, x.mph)]; });
   const drEnd = 4 + Math.max(c.drill.length, 1), drTot = drEnd + 1;
-  wdb.getRow(drTot).values = ['Total', null, f(`SUM(C5:C${drEnd})`, c.holes), f(`SUM(D5:D${drEnd})`, c.metres), f(`SUM(E5:E${drEnd})`, c.drill.reduce((a, x) => a + S.num(x.hours), 0)), null];
+  wdb.getRow(drTot).values = ['Total', null, f(sumF('C', 5, drEnd), c.holes), f(sumF('D', 5, drEnd), c.metres), f(sumF('E', 5, drEnd), null), null];
   totalRow(wdb, drTot); body(wdb, 5, drTot, 6);
   wdb.getColumn('F').numFmt = '0.0';
   const b = R.blast, bRow = drTot + 2;
@@ -147,56 +185,74 @@ async function build() {
   /* ---- Summary (first tab) ---- */
   const sm = wb.addWorksheet('Summary', { properties: { tabColor: { argb: SEAL } } });
   title(sm, 'Shift production report', sub);
-  const info = [['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather]];
-  info.forEach(([k, v], i) => { sm.getCell(4 + i, 1).value = k; sm.getCell(4 + i, 1).font = { bold: true }; sm.getCell(4 + i, 2).value = v; });
-  sm.getCell('B6').numFmt = 'ddd d mmm yyyy'; sm.getCell('B6').alignment = { horizontal: 'left' };
-  const k0 = 14;
+  const info = [['Report ID', R.id], ['Revision', R.revision], ['Exported', new Date(R.exportedAt)], ['Site', ST.site], ['Pit or area', d.pit], ['Date', d.date ? new Date(d.date + 'T00:00') : null], ['Shift', d.shift], ['Shift times', [d.start, d.end].filter(Boolean).join(' to ')], ['Supervisor', d.supervisor], ['Crew', d.crew], ['Weather', d.weather],
+    ['Production source', label('production')], ['Equipment hours source', label('equipment')], ['Delays source', label('delays')]];
+  info.forEach(([k, v], i) => { sm.getCell(4 + i, 1).value = k; sm.getCell(4 + i, 1).font = { bold: true }; sm.getCell(4 + i, 2).value = v; sm.getCell(4 + i, 2).alignment = { horizontal: 'left' }; });
+  sm.getCell('B6').numFmt = 'ddd d mmm yyyy h:mm am/pm'; sm.getCell('B9').numFmt = 'ddd d mmm yyyy';
+  const k0 = 4 + info.length + 1;
   header(sm, k0, ['Measure', 'Actual', 'Target', 'Variance']);
   const tgt = S.num(ST.bcmTarget) || null;
+  const nc = 'Not captured';
+  const prodCell = col => c.ps === 'none' ? nc : f(`Production!${col}${pTot}`, col === bcmCol ? c.bcm : col === tCol ? c.tonnes : c.loads);
   const kp = [
-    ['BCM moved', f(`Production!H${pTot}`, c.bcm), tgt, tgt ? f(`B${k0 + 1}-C${k0 + 1}`, c.bcm - tgt) : null, '#,##0'],
-    ['Truck loads', f(`Production!F${pTot}`, c.loads), null, null, '#,##0'],
-    ['Tonnes moved', f(`Production!J${pTot}`, c.tonnes), null, null, '#,##0'],
+    [c.ps === 'fms' ? 'BCM moved (reported by FMS)' : c.ps === 'none' ? 'BCM moved' : 'BCM moved (estimated)', prodCell(bcmCol), c.ps === 'none' ? null : tgt, tgt && c.ps !== 'none' ? f(`IF(B${k0 + 1}="","",B${k0 + 1}-C${k0 + 1})`, ok(c.bcm) ? c.bcm - tgt : null) : null, '#,##0'],
+    ['Truck loads', prodCell(loadCol), null, null, '#,##0'],
+    [c.ps === 'fms' ? 'Tonnes moved (reported)' : c.ps === 'none' ? 'Tonnes moved' : 'Tonnes moved (estimated)', prodCell(tCol), null, null, '#,##0'],
     ['Metres drilled', f(`'Drill & Blast'!D${drTot}`, c.metres), null, null, '#,##0'],
     ['Holes drilled', f(`'Drill & Blast'!C${drTot}`, c.holes), null, null, '#,##0'],
-    ['Average availability', f(`Equipment!I${eTot}`, c.avail), null, null, '0%'],
-    ['Average utilisation', f(`Equipment!J${eTot}`, c.util), null, null, '0%'],
-    ['Delay minutes', f(`Delays!F${dTot}`, dMins), null, null, '#,##0'],
+    ['Average availability', c.es === 'none' ? nc : f(`Equipment!I${eTot}`, c.avail), null, null, '0%'],
+    ['Average utilisation', c.es === 'none' ? nc : f(`Equipment!J${eTot}`, c.util), null, null, '0%'],
+    ['Delay minutes', c.ds === 'none' ? nc : f(`Delays!F${dTot}`, dMins), null, null, '#,##0'],
     ['Crew on shift', R.personnel.length ? `${R.personnel.filter(x => x.present).length} of ${R.personnel.length}` : 'Not recorded', null, null, '@'],
     ['Safety items logged', R.safety.items.length, null, null, '0'],
     ['Blast fired', b.fired ? `Yes (${b.shot || 'shot'})` : 'No', null, null, '@'],
   ];
-  kp.forEach(([label, a, t, v, fm], i) => {
+  kp.forEach(([lab, a, t, v, fm], i) => {
     const r = k0 + 1 + i;
-    sm.getRow(r).values = [label, a, t, v];
+    sm.getRow(r).values = [lab, a, t, v];
     ['B', 'C', 'D'].forEach(col => sm.getCell(`${col}${r}`).numFmt = fm);
   });
   body(sm, k0 + 1, k0 + kp.length, 4);
-  if (tgt) sm.getCell(`D${k0 + 1}`).font = { bold: true, color: { argb: c.bcm >= tgt ? 'FF1D6B3A' : 'FFB3261E' } };
-  sm.getCell(k0 + kp.length + 2, 1).value = 'Totals link to the other tabs, so a change there updates this page.';
-  sm.getCell(k0 + kp.length + 2, 1).font = { italic: true, color: { argb: 'FF4F5A66' } };
-  [24, 16, 14, 14].forEach((w, i) => sm.getColumn(i + 1).width = w);
+  if (tgt && ok(c.bcm) && c.ps !== 'none') sm.getCell(`D${k0 + 1}`).font = { bold: true, color: { argb: c.bcm >= tgt ? 'FF1D6B3A' : 'FFB3261E' } };
+  let nr = k0 + kp.length + 2;
+  skipNote(sm, `A${nr}`, 'Totals link to the other tabs, so a change there updates this page. Blank means not recorded, not zero.');
+  if (issues.list.length) {
+    nr += 2;
+    sm.getCell(`A${nr}`).value = 'Checks flagged at export'; sm.getCell(`A${nr}`).font = { bold: true, color: { argb: SEAL } };
+    issues.list.forEach((t, i) => { sm.getCell(`A${nr + 1 + i}`).value = t; });
+  }
+  [26, 30, 14, 14].forEach((w, i) => sm.getColumn(i + 1).width = w);
 
-  /* ---- Flat data tabs for Power BI ---- */
-  const base = [d.date ? new Date(d.date + 'T00:00') : null, d.shift, ST.site, d.pit, d.supervisor];
-  const baseCols = ['Date', 'Shift', 'Site', 'Pit', 'Supervisor'].map(name => ({ name, filterButton: true }));
-  const dp = wb.addWorksheet('Data_Production');
-  dp.addTable({ name: 'ProductionData', ref: 'A1', style: { theme: 'TableStyleMedium15', showRowStripes: true },
-    columns: [...baseCols, ...['Excavator', 'Material', 'Source', 'Destination', 'TruckType', 'Loads', 'BCM', 'Tonnes'].map(name => ({ name, filterButton: true }))],
-    rows: c.prod.length ? c.prod.map(p => [...base, p.digger, p.material, p.source, p.dest, p.truck, S.num(p.loads), Math.round(p.bcm), Math.round(p.t)]) : [[...base, '', '', '', '', '', 0, 0, 0]] });
-  const de = wb.addWorksheet('Data_Equipment');
-  de.addTable({ name: 'EquipmentData', ref: 'A1', style: { theme: 'TableStyleMedium15', showRowStripes: true },
-    columns: [...baseCols, ...['Unit', 'Type', 'OperatingHrs', 'DownHrs', 'StandbyHrs', 'Availability', 'Utilisation'].map(name => ({ name, filterButton: true }))],
-    rows: c.equip.length ? c.equip.map(e => [...base, e.unit, e.type, +e.op.toFixed(2), +e.down.toFixed(2), +e.standby.toFixed(2), +e.avail.toFixed(4), isFinite(e.util) ? +e.util.toFixed(4) : null]) : [[...base, '', '', 0, 0, 0, null, null]] });
-  [dp, de].forEach(w => { w.getColumn(1).numFmt = 'yyyy-mm-dd'; w.columns.forEach(col => { col.width = 14; }); });
+  /* ---- Flat data tabs for Power BI: a locked snapshot of this revision ---- */
+  const snap = `Snapshot of ${R.id} revision ${R.revision}, exported ${new Date(R.exportedAt).toLocaleString('en-AU')}. Locked so it can't drift from the app: change the report in the app and export a new revision.`;
+  const base = [R.id, R.revision, new Date(R.exportedAt), d.date ? new Date(d.date + 'T00:00') : null, d.shift, ST.site, d.pit, d.supervisor];
+  const baseCols = ['ReportID', 'Revision', 'ExportedAt', 'Date', 'Shift', 'Site', 'Pit', 'Supervisor'].map(name => ({ name, filterButton: true }));
+  async function dataSheet(name, table, cols, rows, emptyText) {
+    const w = wb.addWorksheet(name);
+    if (rows.length) w.addTable({ name: table, ref: 'A1', style: { theme: 'TableStyleMedium15', showRowStripes: true }, columns: [...baseCols, ...cols.map(c2 => ({ name: c2, filterButton: true }))], rows });
+    else { w.getRow(1).values = [...baseCols.map(x => x.name), ...cols]; w.getRow(1).font = { bold: true }; skipNote(w, 'A2', emptyText); }
+    const noteCol = baseCols.length + cols.length + 2;
+    w.getCell(1, noteCol).value = snap; w.getCell(1, noteCol).font = { italic: true, color: { argb: 'FF4F5A66' } };
+    w.getColumn(3).numFmt = 'yyyy-mm-dd hh:mm'; w.getColumn(4).numFmt = 'yyyy-mm-dd';
+    w.columns.forEach(col => { col.width = 14; }); w.getColumn(1).width = 26;
+    await w.protect('', { selectLockedCells: true, selectUnlockedCells: true, autoFilter: true, sort: true });
+  }
+  const basis = c.ps === 'fms' ? 'Reported' : c.ps === 'none' ? '' : 'Estimated';
+  await dataSheet('Data_Production', 'ProductionData', ['Excavator', 'Material', 'FromBlock', 'Destination', 'TruckType', 'Loads', 'BCM', 'Tonnes', 'Basis', 'DataSource'],
+    c.ps === 'none' ? [] : c.prod.map(p => [...base, p.digger, p.material, p.source, p.dest, c.ps === 'fms' ? null : p.truck, n(p.loads), ok(p.bcm) ? Math.round(p.bcm) : null, ok(p.t) ? Math.round(p.t) : null, basis, label('production')]),
+    c.ps === 'none' ? 'Production not captured in this report.' : 'No production lines in this report.');
+  await dataSheet('Data_Equipment', 'EquipmentData', ['Unit', 'Type', 'OperatingHrs', 'DownHrs', 'StandbyHrs', 'Availability', 'Utilisation', 'HoursSource', 'DelaysSource', 'Flagged'],
+    c.es === 'none' ? [] : c.equip.map((e, i) => [...base, e.unit, e.type, r2(e.op), r2(e.down), r2(e.standby), r4(e.avail), r4(e.util), label('equipment'), label('delays'), issues.units.has(i) || issues.dupes.has(i) ? 'Yes' : 'No']),
+    c.es === 'none' ? 'Equipment hours not captured in this report.' : 'No equipment in this report.');
 
   // Summary first, then the report sections in reading order, data tabs last
   const order = ['Summary', 'Safety', 'Crew', 'Production', 'Equipment', 'Delays', 'Drill & Blast', 'Handover', 'Data_Production', 'Data_Equipment'];
   order.forEach((name, i) => { wb.getWorksheet(name).orderNo = i; });
   // hidden copy of the form, so Open a saved report can carry on from this file
   const wa = wb.addWorksheet('_app', { state: 'veryHidden' });
-  const json = JSON.stringify({ app: 'shift-report', v: 1, report: R, settings: ST });
+  const json = JSON.stringify({ app: 'shift-report', v: 2, report: R, settings: ST });
   for (let i = 0, r = 1; i < json.length; i += 30000, r++) wa.getCell(r, 1).value = json.slice(i, i + 30000);
+  await wa.protect('', {});
 
   wb.worksheets.forEach(w => { w.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }; });
   wb.views = [{ activeTab: 0, firstSheet: 0 }];
@@ -216,14 +272,18 @@ async function exportXlsx() {
   const msg = $('exportMsg');
   if (!window.ExcelJS) { msg.textContent = 'The Excel library is still loading. Try again in a moment.'; return; }
   msg.textContent = 'Building the workbook…';
+  const R = S.report, before = [R.revision, R.exportedAt];
+  R.revision = (R.revision || 0) + 1; R.exportedAt = new Date().toISOString();
   try {
     const wb = await build();
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const name = fileName();
     await saveBlob(name, blob);
-    msg.textContent = `Saved ${name}. Attach it to your email or drop it in the shared drive.`;
+    S.save(); S.refresh();
+    msg.textContent = `Saved ${name} (revision ${R.revision}). Attach it to your email or drop it in the shared drive.`;
   } catch (e) {
+    [R.revision, R.exportedAt] = before; S.refresh();
     msg.textContent = e?.code === 'declined' ? 'Download cancelled.' : `Could not save the file (${e?.message || e}).`;
   }
 }
@@ -231,10 +291,10 @@ async function exportXlsx() {
 function summaryText() {
   const c = S.calc(), d = S.report.details, ST = S.settings;
   return [
-    `${ST.site ? ST.site + ' ' : ''}${d.pit ? d.pit + ' ' : ''}shift report, ${d.date} ${d.shift} shift (supervisor ${d.supervisor || 'not set'})`,
-    `BCM moved: ${S.fmt(c.bcm)}${c.target ? ` of ${S.fmt(c.target)} target (${S.pct(c.bcm / c.target)})` : ''}`,
-    `Truck loads: ${S.fmt(c.loads)}, tonnes: ${S.fmt(c.tonnes)}`,
-    `Metres drilled: ${S.fmt(c.metres)} from ${S.fmt(c.holes)} holes`,
+    `${ST.site ? ST.site + ' ' : ''}${d.pit ? d.pit + ' ' : ''}shift report ${S.report.id}, ${d.date} ${d.shift} shift (supervisor ${d.supervisor || 'not set'})`,
+    c.ps === 'none' ? 'Production: not captured here' : `BCM moved (${S.srcLabel('production').toLowerCase()}): ${fmtN(c.bcm)}${c.target && c.bcm != null ? ` of ${S.fmt(c.target)} target (${S.pct(c.bcm / c.target)})` : ''}`,
+    c.ps === 'none' ? '' : `Truck loads: ${fmtN(c.loads)}, tonnes: ${fmtN(c.tonnes)}`,
+    `Metres drilled: ${fmtN(c.metres)} from ${fmtN(c.holes)} holes`,
     `Availability ${S.pct(c.avail)}, utilisation ${S.pct(c.util)}`,
     `Safety items: ${c.safety}${S.report.blast.fired ? `. Blast ${S.report.blast.shot} fired at ${S.report.blast.time}` : ''}`,
     S.report.handover.notes ? `\nComments: ${S.report.handover.notes}` : '',

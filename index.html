@@ -96,20 +96,17 @@
 
   <section id="production" class="card">
     <h2>Production</h2>
-    <p class="muted">One line per excavator, material and destination. BCM and tonnes come from the truck factors and material densities in Site setup.</p>
+    <div id="prodMode"></div>
     <div id="productionList" class="rows"></div>
-    <button type="button" class="add" data-add="production">Add load line</button>
   </section>
 
   <section id="equipment" class="card">
     <h2>Equipment</h2>
-    <p class="muted">Hour meter (SMU) readings for each unit. Availability and utilisation are worked out from the delays below.</p>
+    <div id="equipMode"></div>
     <div id="equipmentList" class="rows"></div>
-    <button type="button" class="add" data-add="equipment">Add unit</button>
     <h3>Delays and breakdowns</h3>
-    <p class="muted">Breakdowns and planned maintenance count as down time. Everything else counts as standby.</p>
+    <div id="delayMode"></div>
     <div id="delayList" class="rows"></div>
-    <button type="button" class="add" data-add="delays">Add delay</button>
   </section>
 
   <section id="drill" class="card">
@@ -127,6 +124,7 @@
 
   <section id="export" class="card export">
     <h2>Export</h2>
+    <p class="report-id" id="reportId"></p>
     <div id="checks" class="checks"></div>
     <div class="hero-actions">
       <button type="button" id="btnExport" class="primary big">Export to Excel</button>
@@ -169,6 +167,11 @@
     <div class="grid" id="settingsBody"></div>
   </section>
   <section class="card">
+    <h2>How figures are captured</h2>
+    <p class="muted">Where a fleet management system (FMS) already records something, supervisors shouldn't type it again. Pick how each set of figures reaches the report at this site.</p>
+    <div class="grid" id="captureBody"></div>
+  </section>
+  <section class="card">
     <h2>Pits and areas</h2>
     <div id="pitList" class="rows"></div>
     <button type="button" class="add" data-add="pits">Add pit or area</button>
@@ -187,11 +190,13 @@
   </section>
   <section class="card">
     <h2>Truck factors</h2>
+    <p class="muted">Bank cubic metres (BCM) per load, calibrated for this site. Add a row for a truck and material when that material loads differently; a row with "All materials" covers the rest. Figures from truck factors are always marked as estimates.</p>
     <div id="truckList" class="rows"></div>
     <button type="button" class="add" data-add="trucks">Add truck type</button>
   </section>
   <section class="card">
     <h2>Material densities</h2>
+    <p class="muted">Bank density in tonnes per BCM, used to turn estimated BCM into tonnes.</p>
     <div id="materialList" class="rows"></div>
     <button type="button" class="add" data-add="materials">Add material</button>
   </section>

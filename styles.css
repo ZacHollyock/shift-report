@@ -124,6 +124,16 @@ button.del:hover{color:var(--bad)}
 .bar-left{display:flex;flex-direction:column;gap:2px}
 .bar-saved{font-size:12px;color:var(--muted)}
 
+/* capture mode notes */
+.mode{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px}
+.mode .src{display:inline-block;padding:4px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:700}
+.mode .src.est{border-color:var(--accent);color:var(--accent)}
+.mode p{margin:0;flex-basis:100%}
+.mode .check{min-height:0}
+.skip{padding:14px;border:1px dashed var(--line);border-radius:var(--r);color:var(--muted)}
+.report-id{font-size:14px;color:var(--muted);margin:0 0 10px}
+.report-id b{color:var(--ink)}
+
 /* export */
 .checks{display:grid;gap:6px;margin-bottom:6px}
 .checks div{display:flex;gap:8px;align-items:baseline;font-size:15px}
